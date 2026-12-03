@@ -1,9 +1,11 @@
 // Service worker do SOBRA: guarda o jogo no celular para funcionar sem internet.
 // Ao publicar uma versão nova, mude o número em VERSAO para os celulares baixarem a atualização.
-const VERSAO = 'sobra-v6';
+const VERSAO = 'sobra-v7';
 const ARQUIVOS = [
   './',
   './index.html',
+  './sobra.html',
+  './valendo.html',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
