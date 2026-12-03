@@ -1,8 +1,9 @@
 # SOBRA
 
-Jogo de cartas caótico para 2 pessoas, num celular só, sem internet.
-As regras são as do UNO, com acúmulo total de +2 e +4, Inverter que devolve o acúmulo,
-limite de 20 cartas na mão e a carta TROCA. Os naipes são as bandeiras Arco-íris, Bissexual, Pansexual e Trans.
+Jogo de cartas caótico para 2 pessoas: num celular só, sem internet, ou cada um no seu.
+Jogue uma carta do mesmo naipe, número ou símbolo; quem zerar a mão primeiro vence a rodada.
+O caos vem do acúmulo total de +2 e +4, do Inverter que devolve o acúmulo, do limite de 20 cartas na mão
+e da carta TROCA. Os naipes são as bandeiras Arco-íris, Bissexual, Pansexual e Trans.
 
 ## Como jogar
 - **1 celular:** deite o aparelho na mesa entre os dois jogadores e toque em **Começar**. Funciona sem internet.
