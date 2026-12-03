@@ -1,1 +1,18 @@
-# sobra
+# SOBRA
+
+Jogo de cartas caótico para 2 pessoas, num celular só, sem internet.
+As regras são as do UNO, com acúmulo total de +2 e +4, Inverter que devolve o acúmulo,
+limite de 20 cartas na mão e a carta TROCA. Os naipes são as bandeiras Arco-íris, Bissexual, Pansexual e Trans.
+
+## Como jogar
+Abra o site no celular, deite o aparelho na mesa entre os dois jogadores e toque em **Começar**.
+Para instalar: no Android, menu do Chrome → *Instalar app*; no iPhone, Safari → *Compartilhar* → *Adicionar à Tela de Início*.
+
+## Arquivos
+- `index.html` – o jogo inteiro
+- `sw.js` – guarda o jogo no celular para funcionar offline
+- `manifest.webmanifest` e `icons/` – nome, ícone e cores do app instalado
+
+## Publicar uma atualização
+Ao mudar o `index.html`, troque também `VERSAO` em `sw.js` (por exemplo, `sobra-v2`).
+Assim os celulares que já instalaram baixam a versão nova.

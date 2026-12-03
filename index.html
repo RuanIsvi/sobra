@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16121f">
+<title>SOBRA</title>
+<meta name="description" content="Jogo de cartas caótico para 2 pessoas, num celular só, offline.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SOBRA">
+<style>
+:root{--bg:#16121f;--panel:#241d33;--line:#3a2f52;--ink:#f4f0fa;--muted:#a99fbd;--accent:#ff218c;--warn:#ffb020;--veil:rgba(22,18,31,.72);--card-w:66px;--card-h:100px}
+:root[data-theme="light"]{--bg:#f6f2fb;--panel:#ffffff;--line:#d9cfe8;--ink:#1e1830;--muted:#6b5f82;--veil:rgba(246,242,251,.8)}
+:root[data-theme="light"] .side-btn.sobra{border-color:var(--line)}
+:root[data-theme="light"] .side.active{background:rgba(255,33,140,.07)}
+:root[data-theme="light"] .modal{background:rgba(246,242,251,.88)}
+.themes{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);padding:4px;border-radius:14px}
+.themes button{flex:1;padding:10px;font-weight:700;background:transparent;color:var(--muted)}
+.themes button.on{background:var(--accent);color:#fff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{overflow:hidden;user-select:none}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px;color:inherit}
+button:disabled{opacity:.3;cursor:default}
+.app{display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:minmax(0,1fr);height:100%;max-width:560px;margin:0 auto;padding:calc(6px + env(safe-area-inset-top)) 6px calc(6px + env(safe-area-inset-bottom))}
+.muted{color:var(--muted);font-size:14px}
+.btn{padding:14px 10px;font-weight:800;font-size:16px;background:var(--panel);border:1px solid var(--line)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.warn{background:var(--warn);color:#1a1a1a;border-color:var(--warn)}
+
+/* lados dos jogadores */
+.side{min-width:0;padding:8px 4px;border-radius:18px;border:2px solid transparent;transition:background .3s,border-color .3s}
+.side.top{transform:rotate(180deg)}
+.side.active{background:rgba(255,33,140,.08);border-color:rgba(255,33,140,.55);animation:activeGlow 2.2s ease-in-out infinite}
+@keyframes activeGlow{0%,100%{box-shadow:0 0 0 0 rgba(255,33,140,0)}50%{box-shadow:0 0 22px 2px rgba(255,33,140,.35)}}
+.side-head{display:flex;align-items:center;gap:8px;padding:0 6px 4px;font-size:14px;min-height:24px}
+.side-head .nm{font-weight:700}
+.side-head .sc{margin-left:auto;background:var(--panel);padding:2px 10px;border-radius:999px;font-weight:700}
+.tag{background:var(--accent);color:#fff;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800}
+.side-row{display:flex;align-items:stretch;gap:6px}
+.side-btn{width:62px;flex:none;font-weight:900;font-size:14px;line-height:1.2;padding:6px 4px;background:var(--panel);border:1px solid var(--line)}
+.side-btn.sobra{background:#fff;color:#1a1a1a;border-color:#fff}
+.side-btn.draw{background:var(--accent);border-color:var(--accent);color:#fff}
+.hand-wrap{flex:1;min-width:0;position:relative}
+.hand{display:flex;overflow-x:auto;padding:12px 10px 12px 30px;min-height:136px;scrollbar-width:none}
+.hand::-webkit-scrollbar{display:none}
+.hand .card{margin-left:-24px;cursor:pointer}
+.hand .card.ok{z-index:1;animation:glow 1.4s ease-in-out infinite}
+@keyframes glow{0%,100%{box-shadow:0 0 0 2px #fff,0 0 8px 2px rgba(255,255,255,.5)}50%{box-shadow:0 0 0 3px #fff,0 0 20px 7px rgba(255,33,140,.9)}}
+.hand .card.no{filter:none}
+.side:not(.active) .hand{filter:brightness(.6)}
+.reveal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;background:var(--veil);border-radius:12px;font-weight:800;font-size:15px;cursor:pointer;padding:8px}
+.den{margin-top:8px;width:100%}
+
+/* centro da mesa */
+.center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:transform .45s ease;min-height:0}
+.center.flip{transform:rotate(180deg)}
+.piles{display:flex;gap:28px;align-items:center}
+.pile{display:flex;flex-direction:column;align-items:center;gap:6px}
+.suitbadge{display:flex;align-items:center;gap:8px;background:var(--panel);padding:6px 12px;border-radius:999px;font-weight:600;font-size:14px}
+.swatch{width:26px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,.5)}
+.stackbadge{background:var(--accent);color:#fff;font-weight:800;padding:6px 14px;border-radius:999px;font-size:18px}
+.log{min-height:20px;text-align:center;font-size:14px;font-weight:600;padding:0 8px}
+.hint{min-height:18px;text-align:center;color:var(--muted);font-size:13px;padding:0 8px}
+
+/* cartas */
+.card{width:var(--card-w);height:var(--card-h);border-radius:10px;position:relative;flex:none;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;transition:transform .15s,filter .15s}
+.card .face{width:44px;height:44px;border-radius:50%;background:#fff;color:#1a1a1a;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;font-size:22px;line-height:1;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.card .face small{font-size:6.5px;font-weight:800;letter-spacing:.2px;margin-top:2px}
+.card .corner{position:absolute;top:3px;left:3px;font-size:11px;font-weight:900;color:#1a1a1a;background:rgba(255,255,255,.92);border-radius:4px;padding:0 3px;line-height:15px}
+.card.wild{background:conic-gradient(from 45deg,#E40303 0 25%,#9B4F96 0 50%,#FFD800 0 75%,#5BCEFA 0)}
+.card.back{background:repeating-linear-gradient(135deg,#2c2440 0 8px,#3a2f52 8px 16px);font-weight:900;font-size:13px;letter-spacing:1px;color:#fff;border-color:#6a5a8e}
+.side .card,.ghost{--card-w:74px;--card-h:111px}
+.side .card .face,.ghost .face{width:50px;height:50px;font-size:25px}
+.side .card .face small,.ghost .face small{font-size:7px}
+.side .card .corner,.ghost .corner{font-size:12px;line-height:16px}
+.hand .card{touch-action:pan-x}
+.ghost{position:fixed;left:0;top:0;margin:0;z-index:90;pointer-events:none;transition:none;box-shadow:0 0 0 3px #fff,0 14px 28px rgba(0,0,0,.6);will-change:transform}
+.card.hidden{visibility:hidden}
+#discard .card.hot{box-shadow:0 0 0 4px var(--accent),0 0 28px var(--accent)}
+.card.big{--card-w:112px;--card-h:168px;transform:rotate(var(--r,0deg))}
+.card.big .face{width:76px;height:76px;font-size:38px}
+.card.big .face small{font-size:9.5px}
+.card.big .corner{font-size:16px;line-height:20px}
+#deck.card{--card-w:96px;--card-h:144px;font-size:15px}
+#discard{position:relative;width:112px;height:168px}
+#discard .card{position:absolute;left:0;top:0}
+#discard .card.under{filter:brightness(.55)}
+#discard .card.land{animation:land .38s cubic-bezier(.2,1.6,.4,1)}
+@keyframes land{0%{transform:rotate(calc(var(--r,0deg) * 3)) scale(1.4)}100%{transform:rotate(var(--r,0deg)) scale(1)}}
+.flyer{position:fixed;left:0;top:0;margin:0;z-index:89;pointer-events:none;--card-w:74px;--card-h:111px}
+.shake-big{animation:shakeBig .6s}
+@keyframes shakeBig{15%{transform:translate(-12px,6px) rotate(-1.5deg)}30%{transform:translate(12px,-6px) rotate(1.5deg)}45%{transform:translate(-9px,4px)}60%{transform:translate(9px,-4px)}80%{transform:translate(-4px,2px)}}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:95}
+#flash{position:fixed;inset:0;pointer-events:none;z-index:84;opacity:0}
+#flash.on{animation:flash .5s ease-out}
+@keyframes flash{0%{opacity:.55}100%{opacity:0}}
+#deck{cursor:pointer}
+.nope{animation:nope .3s}
+@keyframes nope{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.shake{animation:shake .45s}
+@keyframes shake{20%{transform:translate(-6px,3px)}40%{transform:translate(6px,-3px)}60%{transform:translate(-4px,2px)}80%{transform:translate(4px,-2px)}}
+
+/* efeitos */
+#pop{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:80}
+#pop.flip{transform:rotate(180deg)}
+#pop span{font-size:72px;font-weight:900;color:#fff;text-shadow:0 4px 0 var(--accent),0 8px 24px rgba(0,0,0,.6);opacity:0}
+#pop span.on{animation:pop .9s ease-out}
+@keyframes pop{0%{opacity:0;transform:scale(.4)}25%{opacity:1;transform:scale(1.15)}70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.05)}}
+
+/* telas */
+.overlay{position:fixed;inset:0;background:var(--bg);z-index:50;display:none;align-items:center;justify-content:center;padding:24px}
+.overlay.on{display:flex}
+.panel{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px;text-align:center}
+.dual{display:flex;flex-direction:column;justify-content:space-around;align-items:center;height:100%;width:100%}
+.dual .flip{transform:rotate(180deg)}
+.dual .panel{gap:10px}
+.logo{display:flex;align-items:center;justify-content:center;gap:10px;font-size:52px;font-weight:900;letter-spacing:2px;color:var(--ink)}
+.logo img{width:72px;height:72px}
+.dual .logo img{width:48px;height:48px}
+.dual .logo{font-size:36px}
+.big-turn{font-size:24px}
+.score{background:var(--panel);padding:6px 12px;border-radius:999px;font-weight:700;font-size:14px;align-self:center}
+input{font:inherit;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);text-align:center}
+.rules{text-align:left;background:var(--panel);border-radius:14px;padding:12px 16px;font-size:14px;color:var(--muted);line-height:1.5}
+.rules b{color:var(--ink)}
+.modal{position:fixed;inset:0;background:rgba(10,8,16,.85);z-index:60;display:none;align-items:center;justify-content:center;padding:24px}
+.modal.on{display:flex}
+.modal.flip .panel{transform:rotate(180deg)}
+.suits{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:360px;margin:0 auto}
+.suitbtn{height:110px;border:3px solid #fff;display:flex;align-items:flex-end;justify-content:center;padding:8px}
+.suitbtn span{background:#fff;color:#1a1a1a;font-weight:800;padding:4px 10px;border-radius:999px;font-size:14px}
+@media (prefers-reduced-motion:reduce){.shake,.shake-big,.nope,.side.active,.hand .card.ok,#discard .card.land{animation:none}.hand .card.ok{box-shadow:0 0 0 3px #fff,0 0 16px 5px rgba(255,33,140,.8)}.center{transition:none}#pop span.on{animation:none;opacity:1}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <section class="side top" id="side1"></section>
+
+  <div class="center" id="center">
+    <div class="log" id="log"></div>
+    <div class="piles">
+      <div class="pile">
+        <div class="card back" id="deck" role="button" aria-label="Comprar">SOBRA</div>
+        <span class="muted" id="deckCount"></span>
+      </div>
+      <div class="pile"><div id="discard"></div></div>
+    </div>
+    <div class="suitbadge" id="suit"></div>
+    <div class="stackbadge" id="stack" hidden></div>
+    <div class="hint" id="hint"></div>
+  </div>
+
+  <section class="side bottom" id="side0"></section>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<div class="modal" id="modal">
+  <div class="panel">
+    <div class="big-turn">Escolha o naipe</div>
+    <div class="suits" id="suitPick"></div>
+  </div>
+</div>
+<div id="pop"><span></span></div>
+<div id="flash"></div>
+<canvas id="fx"></canvas>
+
+<script>
+// ---------- Baralho ----------
+const SUITS = {
+  arco:  {nome:'Arco-íris', icon:'★', grad:'linear-gradient(#E40303 0 16.67%,#FF8C00 0 33.33%,#FFED00 0 50%,#008026 0 66.67%,#24408E 0 83.33%,#732982 0)'},
+  bi:    {nome:'Bissexual', icon:'▲', grad:'linear-gradient(#D60270 0 40%,#9B4F96 0 60%,#0038A8 0)'},
+  pan:   {nome:'Pansexual', icon:'●', grad:'linear-gradient(#FF218C 0 33.33%,#FFD800 0 66.67%,#21B1FF 0)'},
+  trans: {nome:'Trans',     icon:'◆', grad:'linear-gradient(#5BCEFA 0 20%,#F5A9B8 0 40%,#FFFFFF 0 60%,#F5A9B8 0 80%,#5BCEFA 0)'}
+};
+const SUIT_KEYS = ['arco','bi','pan','trans'];
+const LABEL = {bloq:['⊘','BLOQUEIO'], inv:['⇄','INVERTE'], mais2:['+2','COMPRA'], mais4:['+4','COMPRA'], coringa:['✱','CORINGA'], troca:['⇅','TROCA']};
+const WILD = new Set(['coringa','mais4','troca']);
+const MAO_INICIAL = 7, LIMITE = 20, VITORIAS = 2;
+
+let uid = 0;
+const mk = (suit, kind, value = null) => ({id: ++uid, suit, kind, value});
+function buildDeck(){
+  const d = [];
+  for (const s of SUIT_KEYS){
+    d.push(mk(s,'num',0));
+    for (let v = 1; v <= 9; v++) d.push(mk(s,'num',v), mk(s,'num',v));
+    for (const k of ['bloq','inv','mais2']) d.push(mk(s,k), mk(s,k));
+  }
+  for (let i = 0; i < 4; i++) d.push(mk(null,'coringa'), mk(null,'mais4'));
+  d.push(mk(null,'troca'), mk(null,'troca'));
+  return d; // 110 cartas
+}
+function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; } return a; }
+
+// ---------- Estado ----------
+// Jogador 0 = lado de baixo, Jogador 1 = lado de cima
+const G = {names:['Jogador de baixo','Jogador de cima'], score:[0,0], starter:0};
+let R = null;
+const $ = s => document.querySelector(s);
+const nm = p => G.names[p];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const topCard = () => R.discard[R.discard.length - 1];
+
+function cardName(c){
+  if (c.kind === 'coringa') return 'Coringa';
+  if (c.kind === 'mais4') return 'Coringa +4';
+  if (c.kind === 'troca') return 'Troca';
+  const s = SUITS[c.suit].nome;
+  if (c.kind === 'num') return `${c.value} ${s}`;
+  return {bloq:'Bloqueio', inv:'Inverter', mais2:'+2'}[c.kind] + ' ' + s;
+}
+
+function cardHTML(c, extra = '', rot = null){
+  const wild = WILD.has(c.kind);
+  const st = (wild ? '' : `background:${SUITS[c.suit].grad};`) + (rot !== null ? `--r:${rot}deg;` : '');
+  const bg = st ? `style="${st}"` : '';
+  const face = c.kind === 'num' ? `${c.value}` : `${LABEL[c.kind][0]}<small>${LABEL[c.kind][1]}</small>`;
+  const corner = wild ? '✱' : SUITS[c.suit].icon + (c.kind === 'num' ? c.value : '');
+  return `<div class="card ${wild ? 'wild' : ''} ${extra}" ${bg} data-id="${c.id}" aria-label="${esc(cardName(c))}"><span class="corner">${corner}</span><div class="face">${face}</div></div>`;
+}
+
+// ---------- Rodada ----------
+function draw(p, n){
+  let got = 0;
+  for (let i = 0; i < n; i++){
+    if (!R.deck.length){
+      const t = R.discard.pop();
+      R.deck = shuffle(R.discard);
+      R.discard = [t];
+      if (!R.deck.length) break;
+    }
+    R.hands[p].push(R.deck.pop()); got++;
+  }
+  return got;
+}
+
+function newRound(){
+  R = {deck: shuffle(buildDeck()), discard: [], hands: [[],[]], cur: G.starter, suit: null, stack: 0,
+       drawn: null, declared: false, denuncia: null, revealed: false, over: false, log: ''};
+  draw(0, MAO_INICIAL); draw(1, MAO_INICIAL);
+  const i = R.deck.findIndex(c => c.kind === 'num');
+  R.discard.push(R.deck.splice(i, 1)[0]);
+  R.suit = topCard().suit;
+  R.log = `Rodada ${G.score[0] + G.score[1] + 1} · ${nm(R.cur)} começa`;
+  $('#overlay').classList.remove('on');
+  render();
+}
+
+function canPlay(c){
+  const t = topCard();
+  if (R.drawn && c.id !== R.drawn.id) return false;
+  if (R.stack > 0) return c.kind === 'mais2' || c.kind === 'mais4' || c.kind === 'inv';
+  if (WILD.has(c.kind)) return true;
+  if (c.suit === R.suit) return true;
+  if (c.kind === 'num') return t.kind === 'num' && t.value === c.value;
+  return c.kind === t.kind;
+}
+
+// A chance de denunciar acaba quando o denunciante age
+function closeDenuncia(){ if (R.denuncia === 1 - R.cur) R.denuncia = null; }
+
+function playCard(p, id){
+  if (R.over || p !== R.cur || !R.revealed) return;
+  const c = R.hands[p].find(x => x.id === id);
+  if (!c) return;
+  if (!canPlay(c)){
+    const el = document.querySelector(`#side${p} [data-id="${id}"]`);
+    if (el){ el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
+    return;
+  }
+  closeDenuncia();
+  R.hands[p] = R.hands[p].filter(x => x.id !== id);
+  c.rot = Math.round(Math.random() * 24 - 12);
+  R.discard.push(c);
+  R.drawn = null;
+  R.justPlayed = c.id;
+  render();
+  landFx(c);
+  if (WILD.has(c.kind)) pickSuit(s => resolve(c, s));
+  else resolve(c, c.suit);
+}
+
+function resolve(c, suit){
+  const p = R.cur, o = 1 - p;
+  R.suit = suit;
+  let msg = `${nm(p)} jogou ${cardName(c)}`;
+  let keepTurn = false;
+
+  switch (c.kind){
+    case 'bloq':
+      keepTurn = true; msg = `Bloqueio! ${nm(p)} joga de novo`; break;
+    case 'inv':
+      if (R.stack > 0){ msg = `${nm(p)} devolveu o acúmulo com Inverter!`; pop(`+${R.stack}`); }
+      else { keepTurn = true; msg = `Inverter! ${nm(p)} joga de novo`; }
+      break;
+    case 'mais2': R.stack += 2; pop(`+${R.stack}!`, R.stack >= 8); flash('#ff218c'); break;
+    case 'mais4': R.stack += 4; pop(`+${R.stack}!`, R.stack >= 8); flash('#ff218c'); msg += ` · naipe ${SUITS[suit].nome}`; break;
+    case 'coringa': msg += ` · naipe ${SUITS[suit].nome}`; break;
+    case 'troca':
+      [R.hands[p], R.hands[o]] = [R.hands[o], R.hands[p]];
+      pop('TROCA!', true); flash('#21b1ff');
+      msg = `TROCA! As mãos foram trocadas · naipe ${SUITS[suit].nome}`;
+      break;
+  }
+
+  if (R.hands[p].length === 0){ endRound(p, `${nm(p)} zerou a mão`); return; }
+
+  if (c.kind !== 'troca' && R.hands[p].length === 1 && !R.declared) R.denuncia = p;
+
+  if (keepTurn){ R.log = msg; render(); return; }
+  endTurn(msg);
+}
+
+function onDraw(p){
+  if (R.over || p !== R.cur || !R.revealed) return;
+  closeDenuncia();
+  if (R.stack > 0){
+    const n = draw(p, R.stack);
+    flyDraws(p, n);
+    R.stack = 0;
+    if (mercy(p)) return;
+    endTurn(`${nm(p)} comprou ${n} cartas do acúmulo`);
+    return;
+  }
+  if (R.drawn){ endTurn(`${nm(p)} comprou 1 e passou`); return; }
+  const got = draw(p, 1);
+  flyDraws(p, got);
+  if (!got){ endTurn(`${nm(p)} passou (sem cartas para comprar)`); return; }
+  if (mercy(p)) return;
+  const c = R.hands[p][R.hands[p].length - 1];
+  R.drawn = c;
+  if (canPlay(c)){ render(); return; }
+  endTurn(`${nm(p)} comprou 1 e passou`);
+}
+
+function onSobra(p){
+  if (R.over || p !== R.cur || !R.revealed || R.hands[p].length > 2) return;
+  R.declared = true;
+  R.log = `${nm(p)} gritou SOBRA!`;
+  pop('SOBRA!');
+  sideBurst(p, ['#ffffff','#ff218c','#ffd800'], 60);
+  render();
+}
+
+function onDenuncia(p){
+  const f = 1 - p; // quem esqueceu
+  if (R.over || R.denuncia !== f || R.hands[f].length !== 1) return;
+  draw(f, 2);
+  flyDraws(f, 2);
+  R.denuncia = null;
+  R.log = `${nm(p)} pegou ${nm(f)} sem gritar SOBRA! +2`;
+  pop('+2!');
+  if (mercy(f)) return;
+  render();
+}
+
+function mercy(p){
+  if (R.hands[p].length >= LIMITE){
+    endRound(1 - p, `${nm(p)} chegou a ${LIMITE} cartas na mão`);
+    return true;
+  }
+  return false;
+}
+
+function endTurn(msg){
+  R.drawn = null;
+  R.declared = false;
+  R.revealed = false;
+  R.cur = 1 - R.cur;
+  R.log = msg;
+  render();
+}
+
+function endRound(w, reason){
+  R.over = true;
+  G.score[w]++;
+  confetti();
+  const fim = G.score[w] >= VITORIAS;
+  const panel = `<div class="panel">
+    <div class="logo"><img src="icons/icon.svg" alt="">SOBRA</div>
+    <div class="muted">${esc(reason)}</div>
+    <div class="big-turn"><b>${esc(nm(w))}</b> venceu ${fim ? 'a partida!' : 'a rodada'}</div>
+    <div class="score">${esc(nm(0))} ${G.score[0]} × ${G.score[1]} ${esc(nm(1))}</div>
+    <button class="btn primary next">${fim ? 'Nova partida' : 'Próxima rodada'}</button></div>`;
+  $('#overlay').innerHTML = `<div class="dual"><div class="flip">${panel}</div>${panel}</div>`;
+  $('#overlay').classList.add('on');
+  document.querySelectorAll('#overlay .next').forEach(b => b.onclick = () => {
+    if (fim) G.score = [0,0];
+    G.starter = 1 - G.starter;
+    newRound();
+  });
+}
+
+// ---------- Efeitos ----------
+function pickSuit(cb){
+  const box = $('#suitPick');
+  box.innerHTML = SUIT_KEYS.map(k => `<button class="suitbtn" data-s="${k}" style="background:${SUITS[k].grad}"><span>${SUITS[k].icon} ${SUITS[k].nome}</span></button>`).join('');
+  $('#modal').classList.toggle('flip', R.cur === 1);
+  $('#modal').classList.add('on');
+  box.onclick = e => {
+    const b = e.target.closest('[data-s]');
+    if (!b) return;
+    $('#modal').classList.remove('on');
+    cb(b.dataset.s);
+  };
+}
+
+function pop(text, big = false){
+  const box = $('#pop'), el = box.firstElementChild;
+  box.classList.toggle('flip', R.cur === 1);
+  el.textContent = text;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  const t = $('#app');
+  el.style.fontSize = (big ? Math.min(72 + (R.stack || 0) * 3, 128) : 72) + 'px';
+  t.classList.remove('shake','shake-big'); void t.offsetWidth; t.classList.add(big ? 'shake-big' : 'shake');
+}
+
+// ---------- Partículas, flash e voos ----------
+const FXOK = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SUIT_COLORS = {
+  arco:['#E40303','#FF8C00','#FFED00','#008026','#24408E','#732982'],
+  bi:['#D60270','#9B4F96','#0038A8'], pan:['#FF218C','#FFD800','#21B1FF'], trans:['#5BCEFA','#F5A9B8','#FFFFFF']};
+const ALL_COLORS = Object.values(SUIT_COLORS).flat();
+const fx = $('#fx'), ctx = fx.getContext('2d');
+let parts = [], fxRun = false;
+function sizeFx(){ const d = devicePixelRatio || 1; fx.width = innerWidth * d; fx.height = innerHeight * d; ctx.setTransform(d,0,0,d,0,0); }
+sizeFx(); addEventListener('resize', sizeFx);
+function burst(x, y, colors, n = 40, power = 1){
+  if (!FXOK) return;
+  n = Math.min(n, 400 - parts.length);
+  for (let i = 0; i < n; i++){
+    const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * 6) * power;
+    parts.push({x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2 * power, life: 1,
+      decay: .012 + Math.random() * .016, size: 4 + Math.random() * 6,
+      color: colors[Math.floor(Math.random() * colors.length)], rot: Math.random() * 6, vr: Math.random() * .4 - .2});
+  }
+  if (!fxRun){ fxRun = true; requestAnimationFrame(tick); }
+}
+function tick(){
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  parts = parts.filter(q => q.life > 0);
+  for (const q of parts){
+    q.vy += .18; q.vx *= .985; q.x += q.vx; q.y += q.vy; q.life -= q.decay; q.rot += q.vr;
+    ctx.save(); ctx.globalAlpha = Math.max(q.life, 0); ctx.translate(q.x, q.y); ctx.rotate(q.rot);
+    ctx.fillStyle = q.color; ctx.fillRect(-q.size / 2, -q.size / 4, q.size, q.size / 2); ctx.restore();
+  }
+  if (parts.length) requestAnimationFrame(tick); else { fxRun = false; ctx.clearRect(0, 0, innerWidth, innerHeight); }
+}
+function centerOf(el){ const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }
+function landFx(c){
+  const t = $('#discard .card:last-child'); if (!t) return;
+  const [x, y] = centerOf(t);
+  const strong = ['mais2','mais4','troca'].includes(c.kind), action = c.kind !== 'num';
+  burst(x, y, c.suit ? SUIT_COLORS[c.suit] : ALL_COLORS, strong ? 90 : action ? 50 : 28, strong ? 1.6 : 1);
+}
+function sideBurst(p, colors, n){ const [x, y] = centerOf($(`#side${p} .hand-wrap`)); burst(x, y, colors, n, 1.2); }
+function confetti(){
+  if (!FXOK) return;
+  const w = innerWidth, h = innerHeight;
+  [[w * .2, h * .5], [w * .8, h * .5], [w * .5, h * .3], [w * .5, h * .7]].forEach(([x, y], i) =>
+    setTimeout(() => burst(x, y, ALL_COLORS, 90, 2), i * 160));
+}
+function flash(color){
+  if (!FXOK) return;
+  const f = $('#flash'); f.style.background = color;
+  f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+}
+function flyDraws(p, n){
+  if (!FXOK || !n) return;
+  const from = $('#deck').getBoundingClientRect(), to = $(`#side${p} .hand-wrap`).getBoundingClientRect();
+  const rot = p === 1 ? 180 : 0;
+  for (let i = 0; i < Math.min(n, 12); i++){
+    const f = document.createElement('div');
+    f.className = 'card back flyer';
+    f.style.left = from.left + 'px'; f.style.top = from.top + 'px';
+    f.style.transform = `rotate(${rot}deg)`;
+    document.body.appendChild(f);
+    const dx = to.left + to.width / 2 - 37 - from.left + (Math.random() * 60 - 30);
+    const dy = to.top + to.height / 2 - 55 - from.top;
+    setTimeout(() => {
+      f.style.transition = 'transform .38s cubic-bezier(.3,.7,.3,1), opacity .38s';
+      f.style.transform = `translate(${dx}px,${dy}px) rotate(${rot + (Math.random() * 40 - 20)}deg)`;
+      f.style.opacity = '.2';
+    }, 20 + i * 70);
+    setTimeout(() => f.remove(), 460 + i * 70);
+  }
+}
+
+// ---------- Render ----------
+const ORDER = {num:0, bloq:1, inv:2, mais2:3, coringa:4, mais4:5, troca:6};
+const sortHand = h => [...h].sort((a,b) =>
+  (WILD.has(a.kind) - WILD.has(b.kind)) ||
+  (SUIT_KEYS.indexOf(a.suit) - SUIT_KEYS.indexOf(b.suit)) ||
+  (ORDER[a.kind] - ORDER[b.kind]) || ((a.value ?? 0) - (b.value ?? 0)));
+
+function buildSide(p){
+  $(`#side${p}`).innerHTML = `
+    <div class="side-head">
+      <span class="nm"></span><span class="muted cnt"></span><span class="tag">SUA VEZ</span><span class="sc"></span>
+    </div>
+    <div class="side-row">
+      <button class="side-btn sobra" data-act="sobra">SOBRA!</button>
+      <div class="hand-wrap"><div class="hand"></div></div>
+      <button class="side-btn draw" data-act="draw">Comprar</button>
+    </div>
+    <button class="btn warn den" data-act="den" hidden></button>`;
+}
+
+function renderSide(p){
+  const el = $(`#side${p}`), o = 1 - p, n = R.hands[p].length;
+  const active = R.cur === p && !R.over, open = active && R.revealed;
+  el.classList.toggle('active', active);
+  el.querySelector('.nm').textContent = nm(p);
+  el.querySelector('.cnt').textContent = `${n} carta${n === 1 ? '' : 's'}`;
+  el.querySelector('.sc').textContent = `${G.score[p]} × ${G.score[o]}`;
+  el.querySelector('.tag').hidden = !active;
+
+  const wrap = el.querySelector('.hand-wrap');
+  let html = '<div class="hand">';
+  html += open ? sortHand(R.hands[p]).map(c => cardHTML(c, canPlay(c) ? 'ok' : 'no')).join('')
+               : '<div class="card back"></div>'.repeat(n);
+  html += '</div>';
+  if (active && !R.revealed) html += `<div class="reveal" data-act="reveal">Toque para ver suas cartas</div>`;
+  wrap.innerHTML = html;
+
+  const drawBtn = el.querySelector('[data-act="draw"]');
+  drawBtn.disabled = !open;
+  drawBtn.innerHTML = !active ? 'Comprar' : R.stack > 0 ? `Comprar<br>+${R.stack}` : R.drawn ? 'Passar' : 'Comprar';
+  el.querySelector('[data-act="sobra"]').disabled = !open || R.declared || n > 2;
+
+  const den = el.querySelector('[data-act="den"]');
+  const canDen = !R.over && R.denuncia === o && R.hands[o].length === 1;
+  den.hidden = !canDen;
+  den.textContent = `${nm(o)} esqueceu o SOBRA! (+2)`;
+}
+
+function render(){
+  renderSide(0); renderSide(1);
+  $('#center').classList.toggle('flip', R.cur === 1);
+  $('#log').textContent = R.log;
+  $('#deckCount').textContent = `${R.deck.length} no monte`;
+  const pile = R.discard.slice(-3);
+  $('#discard').innerHTML = pile.map((c, i) => cardHTML(c,
+    'big' + (i < pile.length - 1 ? ' under' : '') + (i === pile.length - 1 && R.justPlayed === c.id ? ' land' : ''),
+    c.rot || 0)).join('');
+  R.justPlayed = null;
+  const s = SUITS[R.suit];
+  $('#suit').innerHTML = `<span class="swatch" style="background:${s.grad}"></span>Naipe: ${s.icon} ${s.nome}`;
+  const st = $('#stack');
+  st.hidden = R.stack === 0;
+  st.textContent = `Acúmulo +${R.stack}`;
+  $('#hint').textContent = !R.revealed ? `Vez de ${nm(R.cur)}`
+    : R.drawn ? 'A carta comprada serve: jogue ou passe'
+    : R.stack > 0 ? 'Responda com +2, +4 ou Inverter, ou compre o acúmulo' : '';
+}
+
+// ---------- Eventos ----------
+for (const p of [0,1]){
+  buildSide(p);
+  $(`#side${p}`).addEventListener('click', e => {
+    if (!R) return;
+    const act = e.target.closest('[data-act]');
+    if (act){
+      const a = act.dataset.act;
+      if (a === 'reveal' && R.cur === p && !R.over){ R.revealed = true; render(); }
+      else if (a === 'draw') onDraw(p);
+      else if (a === 'sobra') onSobra(p);
+      else if (a === 'den') onDenuncia(p);
+    }
+  });
+}
+
+// ---------- Arrastar a carta até o centro ----------
+const MOTION = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let drag = null;
+
+function ghostTransform(dx, dy, rot, scale){ return `translate(${dx}px,${dy}px) rotate(${rot}deg) scale(${scale})`; }
+
+function makeGhost(cardEl, p){
+  const r = cardEl.getBoundingClientRect();
+  const g = cardEl.cloneNode(true);
+  g.classList.remove('ok','no','nope','hidden');
+  g.classList.add('ghost');
+  document.body.appendChild(g);
+  g.style.left = r.left + 'px';
+  g.style.top = r.top + 'px';
+  g.style.transform = ghostTransform(0, 0, p === 1 ? 180 : 0, 1);
+  cardEl.classList.add('hidden');
+  return {g, r, rot: p === 1 ? 180 : 0};
+}
+
+function overPile(x, y){
+  const t = $('#discard .card:last-child');
+  if (!t) return false;
+  const r = t.getBoundingClientRect(), pad = 50;
+  return x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad;
+}
+
+function animateGhost(gh, dx, dy, scale, ms, done){
+  if (!MOTION) ms = 0;
+  gh.g.style.transition = ms ? `transform ${ms}ms cubic-bezier(.2,.8,.3,1)` : 'none';
+  gh.g.style.transform = ghostTransform(dx, dy, gh.rot, scale);
+  setTimeout(() => { gh.g.remove(); done(); }, ms + 20);
+}
+
+function flyToPile(gh, p, id){
+  const t = $('#discard .card:last-child').getBoundingClientRect();
+  const dx = (t.left + t.width / 2) - (gh.r.left + gh.r.width / 2);
+  const dy = (t.top + t.height / 2) - (gh.r.top + gh.r.height / 2);
+  busy = true;
+  animateGhost(gh, dx, dy, $("#discard .card:last-child").offsetWidth / gh.r.width, 240, () => { busy = false; playCard(p, id); });
+}
+
+function flyBack(gh, cardEl, shake){
+  animateGhost(gh, 0, 0, 1, 200, () => {
+    cardEl.classList.remove('hidden');
+    if (shake){ cardEl.classList.remove('nope'); void cardEl.offsetWidth; cardEl.classList.add('nope'); }
+  });
+}
+
+let busy = false;
+window.addEventListener('pointerdown', e => {
+  if (!R || R.over || busy || drag) return;
+  const card = e.target.closest('.side .hand .card[data-id]');
+  if (!card) return;
+  const p = +card.closest('.side').id.slice(4);
+  if (p !== R.cur || !R.revealed) return;
+  drag = {p, id: +card.dataset.id, el: card, x0: e.clientX, y0: e.clientY, gh: null, pid: e.pointerId};
+});
+
+window.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.gh){
+    if (Math.hypot(dx, dy) < 8) return;
+    drag.gh = makeGhost(drag.el, drag.p);
+  }
+  drag.gh.g.style.transform = ghostTransform(dx, dy, drag.gh.rot, 1.12);
+  $('#discard .card:last-child')?.classList.toggle('hot', overPile(e.clientX, e.clientY));
+});
+
+function endDrag(e, cancelled){
+  if (!drag || e.pointerId !== drag.pid) return;
+  const d = drag; drag = null;
+  $('#discard .card:last-child')?.classList.remove('hot');
+  const c = R.hands[d.p].find(x => x.id === d.id);
+  if (!d.gh){
+    // toque simples: a carta voa sozinha até o centro
+    if (cancelled || !c) return;
+    if (!canPlay(c)){ d.el.classList.remove('nope'); void d.el.offsetWidth; d.el.classList.add('nope'); return; }
+    flyToPile(makeGhost(d.el, d.p), d.p, d.id);
+    return;
+  }
+  const onPile = !cancelled && overPile(e.clientX, e.clientY);
+  if (onPile && c && canPlay(c)){
+    const r = d.gh.r, dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+    d.gh.r = {left: r.left + dx, top: r.top + dy, width: r.width, height: r.height};
+    d.gh.g.style.left = d.gh.r.left + 'px';
+    d.gh.g.style.top = d.gh.r.top + 'px';
+    d.gh.g.style.transform = ghostTransform(0, 0, d.gh.rot, 1.12);
+    void d.gh.g.offsetWidth;
+    flyToPile(d.gh, d.p, d.id);
+  } else {
+    flyBack(d.gh, d.el, onPile);
+  }
+}
+window.addEventListener('pointerup', e => endDrag(e, false));
+window.addEventListener('pointercancel', e => endDrag(e, true));
+$('#deck').onclick = () => R && onDraw(R.cur);
+
+function start(){
+  $('#overlay').innerHTML = `<div class="panel">
+    <div class="logo"><img src="icons/icon.svg" alt="">SOBRA</div>
+    <div class="muted">2 jogadores · 1 celular deitado na mesa · offline</div>
+    <div class="themes" role="radiogroup" aria-label="Tema">
+      <button data-theme-pick="dark" role="radio">🌙 Escuro</button>
+      <button data-theme-pick="light" role="radio">☀️ Claro</button>
+    </div>
+    <input id="n2" maxlength="14" placeholder="Jogador de cima">
+    <input id="n1" maxlength="14" placeholder="Jogador de baixo">
+    <div class="rules">
+      <b>Igual ao UNO, só que caótico:</b><br>
+      • +2 e +4 acumulam em qualquer ordem<br>
+      • Inverter devolve o acúmulo<br>
+      • 20 cartas na mão = perde a rodada<br>
+      • TROCA troca as mãos inteiras<br>
+      • Com 2 cartas, aperte <b>SOBRA!</b> antes de jogar
+    </div>
+    <button class="btn primary" id="startBtn">Começar</button></div>`;
+  $('#overlay').classList.add('on');
+  document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => setTheme(b.dataset.themePick));
+  setTheme(currentTheme());
+  $('#startBtn').onclick = () => {
+    G.names = [$('#n1').value.trim() || 'Jogador de baixo', $('#n2').value.trim() || 'Jogador de cima'];
+    G.score = [0,0]; G.starter = 0;
+    newRound();
+  };
+}
+// ---------- Tema ----------
+function currentTheme(){
+  try { const t = localStorage.getItem('sobra-tema'); if (t === 'light' || t === 'dark') return t; } catch (e) {}
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+function setTheme(t){
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]').content = t === 'light' ? '#f6f2fb' : '#16121f';
+  document.querySelectorAll('[data-theme-pick]').forEach(b => {
+    const on = b.dataset.themePick === t;
+    b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
+  });
+  try { localStorage.setItem('sobra-tema', t); } catch (e) {}
+}
+setTheme(currentTheme());
+start();
+
+// Guarda o jogo no celular para funcionar offline (só em http/https, não em arquivo local)
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
