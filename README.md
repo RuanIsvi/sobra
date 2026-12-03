@@ -5,13 +5,15 @@ As regras são as do UNO, com acúmulo total de +2 e +4, Inverter que devolve o 
 limite de 20 cartas na mão e a carta TROCA. Os naipes são as bandeiras Arco-íris, Bissexual, Pansexual e Trans.
 
 ## Como jogar
-Abra o site no celular, deite o aparelho na mesa entre os dois jogadores e toque em **Começar**.
+- **1 celular:** deite o aparelho na mesa entre os dois jogadores e toque em **Começar**. Funciona sem internet.
+- **2 celulares:** um toca em **Criar sala** e mostra o QR code (ou manda o link pelo WhatsApp); o outro aponta a câmera e entra. Precisa de internet só para conectar; quem cria a sala é o "juiz" da partida.
 Para instalar: no Android, menu do Chrome → *Instalar app*; no iPhone, Safari → *Compartilhar* → *Adicionar à Tela de Início*.
 
 ## Arquivos
 - `index.html` – o jogo inteiro
 - `sw.js` – guarda o jogo no celular para funcionar offline
 - `manifest.webmanifest` e `icons/` – nome, ícone e cores do app instalado
+- `vendor/` – PeerJS (conexão entre celulares) e qrcode-generator (QR code), ambos licença MIT
 
 ## Publicar uma atualização
 Ao mudar o `index.html`, troque também `VERSAO` em `sw.js` (por exemplo, `sobra-v2`).

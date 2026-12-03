@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16121f">
 <title>SOBRA</title>
-<meta name="description" content="Jogo de cartas caótico para 2 pessoas, num celular só, offline.">
+<meta name="description" content="Jogo de cartas caótico para 2 pessoas: num celular só, offline, ou cada um no seu.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
@@ -136,6 +136,26 @@ input{font:inherit;padding:12px 14px;border-radius:12px;border:1px solid var(--l
 .suitbtn{height:110px;border:3px solid #fff;display:flex;align-items:flex-end;justify-content:center;padding:8px}
 .suitbtn span{background:#fff;color:#1a1a1a;font-weight:800;padding:4px 10px;border-radius:999px;font-size:14px}
 @media (prefers-reduced-motion:reduce){.shake,.shake-big,.nope,.side.active,.hand .card.ok,#discard .card.land{animation:none}.hand .card.ok{box-shadow:0 0 0 3px #fff,0 0 16px 5px rgba(255,33,140,.8)}.center{transition:none}#pop span.on{animation:none;opacity:1}}
+
+/* modo 2 celulares */
+.app.online .side.bottom:not(.active) .hand{filter:brightness(.88)}
+.app.online .side.top{transform:none}
+.app.online .side.top .side-btn{visibility:hidden}
+.app.online .side.top .hand{min-height:92px;padding:8px 10px 8px 26px}
+.app.online .side.top .card{--card-w:46px;--card-h:69px;margin-left:-20px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:10px}
+.row > *{flex:1;min-width:0}
+.or{color:var(--muted);font-size:13px}
+.qr{background:#fff;border-radius:18px;padding:10px;width:230px;height:230px;margin:0 auto}
+.qr svg{width:100%;height:100%;display:block}
+.code{font-size:40px;font-weight:900;letter-spacing:10px;margin-top:-8px}
+a.btn{text-decoration:none;color:inherit;display:flex;align-items:center;justify-content:center;border-radius:14px}
+a.btn.zap{background:#25D366;border-color:#25D366;color:#06301a}
+.waiting{font-weight:700}
+.dots::after{content:'';animation:dots 1.4s steps(4) infinite}
+@keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+.overlay{overflow-y:auto}
 </style>
 </head>
 <body>
@@ -199,13 +219,27 @@ function buildDeck(){
 function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; } return a; }
 
 // ---------- Estado ----------
-// Jogador 0 = lado de baixo, Jogador 1 = lado de cima
+// N = número de jogadores. Hoje é 2; a lógica usa "próximo jogador" para poder crescer depois.
+const N = 2;
+const next = p => (p + 1) % N;
 const G = {names:['Jogador de baixo','Jogador de cima'], score:[0,0], starter:0};
 let R = null;
 const $ = s => document.querySelector(s);
 const nm = p => G.names[p];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const topCard = () => R.discard[R.discard.length - 1];
+
+// ---------- Modo de jogo ----------
+// mesa: um celular deitado, jogador 0 embaixo e 1 em cima (girado)
+// online: cada um no seu celular; quem cria a sala é o "juiz" (host) e roda as regras
+let MODE = 'mesa', ME = 0, NET = null, OV = null;
+const online = () => MODE === 'online';
+const isOpen = () => online() || R.revealed;           // cartas de quem joga estão à mostra
+const bottomP = () => online() ? ME : 0;               // jogador mostrado embaixo
+const sideEl = p => $(p === bottomP() ? '#side0' : '#side1');
+const sideP = dom => dom === 0 ? bottomP() : next(bottomP());
+const rotOf = p => !online() && p === 1 ? 180 : 0;
+const flipView = () => !online() && R && R.cur === 1;
 
 function cardName(c){
   if (c.kind === 'coringa') return 'Coringa';
@@ -225,7 +259,19 @@ function cardHTML(c, extra = '', rot = null){
   return `<div class="card ${wild ? 'wild' : ''} ${extra}" ${bg} data-id="${c.id}" aria-label="${esc(cardName(c))}"><span class="corner">${corner}</span><div class="face">${face}</div></div>`;
 }
 
-// ---------- Rodada ----------
+// ---------- Efeitos sincronizados ----------
+// Tudo o que é efeito passa por fx(): roda aqui e, se este celular for o juiz, vai junto para o outro.
+const FXFN = {
+  pop: (t, big) => pop(t, big), flash: c => flash(c), land: c => landFx(c),
+  spark: (p, cols, n) => sideBurst(p, cols, n), confetti: () => confetti(),
+  fly: (p, n) => flyDraws(p, n), sfx: (k, a) => SFX[k](a)
+};
+function fx(name, ...args){
+  try { FXFN[name](...args); } catch (e) {}
+  if (NET && NET.role === 'host') NET.out.push([name, ...args]);
+}
+
+// ---------- Regras (rodam no modo mesa ou no celular juiz) ----------
 function draw(p, n){
   let got = 0;
   for (let i = 0; i < n; i++){
@@ -241,14 +287,15 @@ function draw(p, n){
 }
 
 function newRound(){
-  R = {deck: shuffle(buildDeck()), discard: [], hands: [[],[]], cur: G.starter, suit: null, stack: 0,
-       drawn: null, declared: false, denuncia: null, revealed: false, over: false, log: ''};
-  draw(0, MAO_INICIAL); draw(1, MAO_INICIAL);
+  R = {deck: shuffle(buildDeck()), discard: [], hands: Array.from({length: N}, () => []), cur: G.starter,
+       suit: null, stack: 0, drawn: null, declared: false, denuncia: null, revealed: false, over: false,
+       log: '', result: null, justPlayed: null, round: G.score.reduce((a, b) => a + b, 0) + 1};
+  for (let p = 0; p < N; p++) draw(p, MAO_INICIAL);
   const i = R.deck.findIndex(c => c.kind === 'num');
   R.discard.push(R.deck.splice(i, 1)[0]);
   R.suit = topCard().suit;
-  R.log = `Rodada ${G.score[0] + G.score[1] + 1} · ${nm(R.cur)} começa`;
-  $('#overlay').classList.remove('on');
+  R.log = `Rodada ${R.round} · ${nm(R.cur)} começa`;
+  hideOverlay();
   render();
 }
 
@@ -262,19 +309,14 @@ function canPlay(c){
   return c.kind === t.kind;
 }
 
-// A chance de denunciar acaba quando o denunciante age
-function closeDenuncia(){ if (R.denuncia === 1 - R.cur) R.denuncia = null; }
+// A chance de denunciar acaba quando outra pessoa age
+function closeDenuncia(){ if (R.denuncia !== null && R.denuncia !== R.cur) R.denuncia = null; }
 
-function playCard(p, id){
-  if (R.over || p !== R.cur || !R.revealed) return;
+function doPlay(p, id, suit){
+  if (R.over || p !== R.cur || !isOpen()) return;
   const c = R.hands[p].find(x => x.id === id);
-  if (!c) return;
-  if (!canPlay(c)){
-    const el = document.querySelector(`#side${p} [data-id="${id}"]`);
-    if (el){ el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
-    SFX.nope();
-    return;
-  }
+  if (!c || !canPlay(c)) return;
+  if (WILD.has(c.kind) && !SUITS[suit]) return;
   closeDenuncia();
   R.hands[p] = R.hands[p].filter(x => x.id !== id);
   c.rot = Math.round(Math.random() * 24 - 12);
@@ -282,14 +324,13 @@ function playCard(p, id){
   R.drawn = null;
   R.justPlayed = c.id;
   render();
-  landFx(c);
-  SFX.play();
-  if (WILD.has(c.kind)) pickSuit(s => resolve(c, s));
-  else resolve(c, c.suit);
+  fx('land', {kind: c.kind, suit: c.suit});
+  fx('sfx', 'play');
+  resolve(c, WILD.has(c.kind) ? suit : c.suit);
 }
 
 function resolve(c, suit){
-  const p = R.cur, o = 1 - p;
+  const p = R.cur, o = next(p);
   R.suit = suit;
   let msg = `${nm(p)} jogou ${cardName(c)}`;
   let keepTurn = false;
@@ -298,15 +339,15 @@ function resolve(c, suit){
     case 'bloq':
       keepTurn = true; msg = `Bloqueio! ${nm(p)} joga de novo`; break;
     case 'inv':
-      if (R.stack > 0){ msg = `${nm(p)} devolveu o acúmulo com Inverter!`; pop(`+${R.stack}`); }
+      if (R.stack > 0){ msg = `${nm(p)} devolveu o acúmulo com Inverter!`; fx('pop', `+${R.stack}`); }
       else { keepTurn = true; msg = `Inverter! ${nm(p)} joga de novo`; }
       break;
-    case 'mais2': R.stack += 2; pop(`+${R.stack}!`, R.stack >= 8); flash('#ff218c'); SFX.stack(R.stack); break;
-    case 'mais4': R.stack += 4; pop(`+${R.stack}!`, R.stack >= 8); flash('#ff218c'); SFX.stack(R.stack); msg += ` · naipe ${SUITS[suit].nome}`; break;
+    case 'mais2': R.stack += 2; fx('pop', `+${R.stack}!`, R.stack >= 8); fx('flash', '#ff218c'); fx('sfx', 'stack', R.stack); break;
+    case 'mais4': R.stack += 4; fx('pop', `+${R.stack}!`, R.stack >= 8); fx('flash', '#ff218c'); fx('sfx', 'stack', R.stack); msg += ` · naipe ${SUITS[suit].nome}`; break;
     case 'coringa': msg += ` · naipe ${SUITS[suit].nome}`; break;
     case 'troca':
       [R.hands[p], R.hands[o]] = [R.hands[o], R.hands[p]];
-      pop('TROCA!', true); flash('#21b1ff'); SFX.troca();
+      fx('pop', 'TROCA!', true); fx('flash', '#21b1ff'); fx('sfx', 'troca');
       msg = `TROCA! As mãos foram trocadas · naipe ${SUITS[suit].nome}`;
       break;
   }
@@ -320,11 +361,11 @@ function resolve(c, suit){
 }
 
 function onDraw(p){
-  if (R.over || p !== R.cur || !R.revealed) return;
+  if (R.over || p !== R.cur || !isOpen()) return;
   closeDenuncia();
   if (R.stack > 0){
     const n = draw(p, R.stack);
-    flyDraws(p, n); SFX.draw(n);
+    fx('fly', p, n); fx('sfx', 'draw', n);
     R.stack = 0;
     if (mercy(p)) return;
     endTurn(`${nm(p)} comprou ${n} cartas do acúmulo`);
@@ -332,7 +373,7 @@ function onDraw(p){
   }
   if (R.drawn){ endTurn(`${nm(p)} comprou 1 e passou`); return; }
   const got = draw(p, 1);
-  flyDraws(p, got); SFX.draw(got);
+  fx('fly', p, got); fx('sfx', 'draw', got);
   if (!got){ endTurn(`${nm(p)} passou (sem cartas para comprar)`); return; }
   if (mercy(p)) return;
   const c = R.hands[p][R.hands[p].length - 1];
@@ -342,30 +383,30 @@ function onDraw(p){
 }
 
 function onSobra(p){
-  if (R.over || p !== R.cur || !R.revealed || R.hands[p].length > 2) return;
+  if (R.over || p !== R.cur || !isOpen() || R.hands[p].length > 2 || R.declared) return;
   R.declared = true;
   R.log = `${nm(p)} gritou SOBRA!`;
-  pop('SOBRA!');
-  sideBurst(p, ['#ffffff','#ff218c','#ffd800'], 60);
-  SFX.sobra();
+  fx('pop', 'SOBRA!');
+  fx('spark', p, ['#ffffff','#ff218c','#ffd800'], 60);
+  fx('sfx', 'sobra');
   render();
 }
 
 function onDenuncia(p){
-  const f = 1 - p; // quem esqueceu
-  if (R.over || R.denuncia !== f || R.hands[f].length !== 1) return;
+  const f = R.denuncia; // quem esqueceu
+  if (R.over || f === null || f === p || R.hands[f].length !== 1) return;
   draw(f, 2);
-  flyDraws(f, 2); SFX.denuncia(); SFX.draw(2);
+  fx('fly', f, 2); fx('sfx', 'denuncia'); fx('sfx', 'draw', 2);
   R.denuncia = null;
   R.log = `${nm(p)} pegou ${nm(f)} sem gritar SOBRA! +2`;
-  pop('+2!');
+  fx('pop', '+2!');
   if (mercy(f)) return;
   render();
 }
 
 function mercy(p){
   if (R.hands[p].length >= LIMITE){
-    endRound(1 - p, `${nm(p)} chegou a ${LIMITE} cartas na mão`);
+    endRound(next(p), `${nm(p)} chegou a ${LIMITE} cartas na mão`);
     return true;
   }
   return false;
@@ -375,8 +416,8 @@ function endTurn(msg){
   R.drawn = null;
   R.declared = false;
   R.revealed = false;
-  R.cur = 1 - R.cur;
-  SFX.turn();
+  R.cur = next(R.cur);
+  fx('sfx', 'turn');
   R.log = msg;
   render();
 }
@@ -384,29 +425,69 @@ function endTurn(msg){
 function endRound(w, reason){
   R.over = true;
   G.score[w]++;
-  confetti();
-  SFX.win();
-  const fim = G.score[w] >= VITORIAS;
-  const panel = `<div class="panel">
-    <div class="logo"><img src="icons/icon.svg" alt="">SOBRA</div>
-    <div class="muted">${esc(reason)}</div>
-    <div class="big-turn"><b>${esc(nm(w))}</b> venceu ${fim ? 'a partida!' : 'a rodada'}</div>
-    <div class="score">${esc(nm(0))} ${G.score[0]} × ${G.score[1]} ${esc(nm(1))}</div>
-    <button class="btn primary next">${fim ? 'Nova partida' : 'Próxima rodada'}</button></div>`;
-  $('#overlay').innerHTML = `<div class="dual"><div class="flip">${panel}</div>${panel}</div>`;
-  $('#overlay').classList.add('on');
-  document.querySelectorAll('#overlay .next').forEach(b => b.onclick = () => {
-    if (fim) G.score = [0,0];
-    G.starter = 1 - G.starter;
-    newRound();
-  });
+  R.result = {w, reason, fim: G.score[w] >= VITORIAS};
+  fx('confetti');
+  fx('sfx', 'win');
+  render();
+  showRoundEnd();
 }
 
-// ---------- Efeitos ----------
+function nextRound(){
+  if (!R || !R.over) return;
+  if (R.result.fim) G.score = G.score.map(() => 0);
+  G.starter = next(G.starter);
+  newRound();
+}
+
+// ---------- Ações: tudo o que um jogador faz vira uma ação ----------
+function act(p, a){
+  if (!R) return;
+  if (a.t === 'play') doPlay(p, a.id, a.suit);
+  else if (a.t === 'draw') onDraw(p);
+  else if (a.t === 'sobra') onSobra(p);
+  else if (a.t === 'den') onDenuncia(p);
+  else if (a.t === 'next') nextRound();
+  else if (a.t === 'reveal' && R.cur === p && !R.over && !R.revealed){ R.revealed = true; fx('sfx', 'reveal'); render(); }
+  sync();
+  if (R) R.justPlayed = null;
+}
+// No convidado, a ação vai para o juiz; nos outros casos, é aplicada aqui mesmo
+function dispatch(p, a){
+  if (online() && NET.role === 'guest') NET.send({t: 'act', a});
+  else act(p, a);
+}
+
+function requestPlay(p, id){
+  const c = R.hands[p].find(x => x.id === id);
+  if (!c) return;
+  if (!canPlay(c)){ render(); SFX.nope(); return; }
+  if (WILD.has(c.kind)) pickSuit(s => dispatch(p, {t: 'play', id, suit: s}));
+  else dispatch(p, {t: 'play', id});
+}
+
+// ---------- Telas ----------
+function overlay(html, kind){ $('#overlay').innerHTML = html; $('#overlay').classList.add('on'); OV = kind; }
+function hideOverlay(){ $('#overlay').classList.remove('on'); OV = null; }
+const LOGO = `<div class="logo"><img src="icons/icon.svg" alt="">SOBRA</div>`;
+
+function showRoundEnd(){
+  const {w, reason, fim} = R.result;
+  const score = G.names.map((n, i) => `${esc(n)} ${G.score[i]}`).join(' × ');
+  const panel = `<div class="panel">${LOGO}
+    <div class="muted">${esc(reason)}</div>
+    <div class="big-turn"><b>${esc(nm(w))}</b> venceu ${fim ? 'a partida!' : 'a rodada'}</div>
+    <div class="score">${score}</div>
+    <button class="btn primary next">${fim ? 'Nova partida' : 'Próxima rodada'}</button>
+    ${online() ? '<button class="btn leave">Sair da sala</button>' : ''}</div>`;
+  overlay(online() ? panel : `<div class="dual"><div class="flip">${panel}</div>${panel}</div>`, 'round');
+  document.querySelectorAll('#overlay .next').forEach(b => b.onclick = () => dispatch(online() ? ME : 0, {t: 'next'}));
+  document.querySelectorAll('#overlay .leave').forEach(b => b.onclick = leave);
+}
+
 function pickSuit(cb){
   const box = $('#suitPick');
   box.innerHTML = SUIT_KEYS.map(k => `<button class="suitbtn" data-s="${k}" style="background:${SUITS[k].grad}"><span>${SUITS[k].icon} ${SUITS[k].nome}</span></button>`).join('');
-  $('#modal').classList.toggle('flip', R.cur === 1);
+  $('#modal').classList.toggle('flip', flipView());
   $('#modal').classList.add('on');
   box.onclick = e => {
     const b = e.target.closest('[data-s]');
@@ -418,11 +499,11 @@ function pickSuit(cb){
 
 function pop(text, big = false){
   const box = $('#pop'), el = box.firstElementChild;
-  box.classList.toggle('flip', R.cur === 1);
+  box.classList.toggle('flip', flipView());
   el.textContent = text;
   el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
   const t = $('#app');
-  el.style.fontSize = (big ? Math.min(72 + (R.stack || 0) * 3, 128) : 72) + 'px';
+  el.style.fontSize = (big ? Math.min(72 + ((R && R.stack) || 0) * 3, 128) : 72) + 'px';
   t.classList.remove('shake','shake-big'); void t.offsetWidth; t.classList.add(big ? 'shake-big' : 'shake');
 }
 
@@ -466,7 +547,8 @@ const SFX = (() => {
     troca(){ noise(.4, .35, 0, 600); tone(300, .4, 'triangle', .16, 0, 900); tone(900, .4, 'triangle', .12, .05, 300); vib(150); },
     sobra(){ [523, 659, 784, 1047].forEach((f, i) => tone(f, .16, 'square', .11, i * .09)); vib([60, 40, 60]); },
     denuncia(){ tone(110, .38, 'sawtooth', .2); tone(98, .38, 'square', .1, .05); vib(250); },
-    win(){ [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .22, 'triangle', .18, i * .12)); }
+    win(){ [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .22, 'triangle', .18, i * .12)); },
+    join(){ [392, 523, 659].forEach((f, i) => tone(f, .18, 'triangle', .18, i * .1)); vib(80); }
   };
 })();
 
@@ -476,9 +558,9 @@ const SUIT_COLORS = {
   arco:['#E40303','#FF8C00','#FFED00','#008026','#24408E','#732982'],
   bi:['#D60270','#9B4F96','#0038A8'], pan:['#FF218C','#FFD800','#21B1FF'], trans:['#5BCEFA','#F5A9B8','#FFFFFF']};
 const ALL_COLORS = Object.values(SUIT_COLORS).flat();
-const fx = $('#fx'), ctx = fx.getContext('2d');
+const fxCanvas = $('#fx'), ctx = fxCanvas.getContext('2d');
 let parts = [], fxRun = false;
-function sizeFx(){ const d = devicePixelRatio || 1; fx.width = innerWidth * d; fx.height = innerHeight * d; ctx.setTransform(d,0,0,d,0,0); }
+function sizeFx(){ const d = devicePixelRatio || 1; fxCanvas.width = innerWidth * d; fxCanvas.height = innerHeight * d; ctx.setTransform(d,0,0,d,0,0); }
 sizeFx(); addEventListener('resize', sizeFx);
 function burst(x, y, colors, n = 40, power = 1){
   if (!FXOK) return;
@@ -508,7 +590,7 @@ function landFx(c){
   const strong = ['mais2','mais4','troca'].includes(c.kind), action = c.kind !== 'num';
   burst(x, y, c.suit ? SUIT_COLORS[c.suit] : ALL_COLORS, strong ? 90 : action ? 50 : 28, strong ? 1.6 : 1);
 }
-function sideBurst(p, colors, n){ const [x, y] = centerOf($(`#side${p} .hand-wrap`)); burst(x, y, colors, n, 1.2); }
+function sideBurst(p, colors, n){ const [x, y] = centerOf(sideEl(p).querySelector('.hand-wrap')); burst(x, y, colors, n, 1.2); }
 function confetti(){
   if (!FXOK) return;
   const w = innerWidth, h = innerHeight;
@@ -522,8 +604,8 @@ function flash(color){
 }
 function flyDraws(p, n){
   if (!FXOK || !n) return;
-  const from = $('#deck').getBoundingClientRect(), to = $(`#side${p} .hand-wrap`).getBoundingClientRect();
-  const rot = p === 1 ? 180 : 0;
+  const from = $('#deck').getBoundingClientRect(), to = sideEl(p).querySelector('.hand-wrap').getBoundingClientRect();
+  const rot = rotOf(p);
   for (let i = 0; i < Math.min(n, 12); i++){
     const f = document.createElement('div');
     f.className = 'card back flyer';
@@ -548,8 +630,8 @@ const sortHand = h => [...h].sort((a,b) =>
   (SUIT_KEYS.indexOf(a.suit) - SUIT_KEYS.indexOf(b.suit)) ||
   (ORDER[a.kind] - ORDER[b.kind]) || ((a.value ?? 0) - (b.value ?? 0)));
 
-function buildSide(p){
-  $(`#side${p}`).innerHTML = `
+function buildSide(dom){
+  $(`#side${dom}`).innerHTML = `
     <div class="side-head">
       <span class="nm"></span><span class="muted cnt"></span><span class="tag">SUA VEZ</span><span class="sc"></span>
     </div>
@@ -562,72 +644,86 @@ function buildSide(p){
 }
 
 function renderSide(p){
-  const el = $(`#side${p}`), o = 1 - p, n = R.hands[p].length;
-  const active = R.cur === p && !R.over, open = active && R.revealed;
+  const el = sideEl(p), o = next(p), n = R.hands[p].length;
+  const mine = !online() || p === ME;                         // este celular controla esse jogador?
+  const active = R.cur === p && !R.over;
+  const faceUp = online() ? p === ME : (active && R.revealed);
+  const canUse = active && mine && isOpen();
   el.classList.toggle('active', active);
   el.querySelector('.nm').textContent = nm(p);
   el.querySelector('.cnt').textContent = `${n} carta${n === 1 ? '' : 's'}`;
   el.querySelector('.sc').textContent = `${G.score[p]} × ${G.score[o]}`;
-  el.querySelector('.tag').hidden = !active;
+  const tag = el.querySelector('.tag');
+  tag.hidden = !active;
+  tag.textContent = mine ? 'SUA VEZ' : 'JOGANDO';
 
   const wrap = el.querySelector('.hand-wrap');
   let html = '<div class="hand">';
-  html += open ? sortHand(R.hands[p]).map(c => cardHTML(c, canPlay(c) ? 'ok' : 'no')).join('')
-               : '<div class="card back"></div>'.repeat(n);
+  html += faceUp ? sortHand(R.hands[p]).map(c => cardHTML(c, canUse && canPlay(c) ? 'ok' : 'no')).join('')
+                 : '<div class="card back"></div>'.repeat(n);
   html += '</div>';
-  if (active && !R.revealed) html += `<div class="reveal" data-act="reveal">Toque para ver suas cartas</div>`;
+  if (!online() && active && !R.revealed) html += `<div class="reveal" data-act="reveal">Toque para ver suas cartas</div>`;
   wrap.innerHTML = html;
 
   const drawBtn = el.querySelector('[data-act="draw"]');
-  drawBtn.disabled = !open;
+  drawBtn.disabled = !canUse;
   drawBtn.innerHTML = !active ? 'Comprar' : R.stack > 0 ? `Comprar<br>+${R.stack}` : R.drawn ? 'Passar' : 'Comprar';
-  el.querySelector('[data-act="sobra"]').disabled = !open || R.declared || n > 2;
+  el.querySelector('[data-act="sobra"]').disabled = !canUse || R.declared || n > 2;
 
   const den = el.querySelector('[data-act="den"]');
-  const canDen = !R.over && R.denuncia === o && R.hands[o].length === 1;
+  const f = R.denuncia;
+  const canDen = mine && !R.over && f !== null && f !== p && R.hands[f].length === 1;
   den.hidden = !canDen;
-  den.textContent = `${nm(o)} esqueceu o SOBRA! (+2)`;
+  if (canDen) den.textContent = `${nm(f)} esqueceu o SOBRA! (+2)`;
 }
 
 function render(){
-  renderSide(0); renderSide(1);
-  $('#center').classList.toggle('flip', R.cur === 1);
+  if (!R) return;
+  $('#app').classList.toggle('online', online());
+  for (let p = 0; p < N; p++) renderSide(p);
+  $('#center').classList.toggle('flip', flipView());
   $('#log').textContent = R.log;
   $('#deckCount').textContent = `${R.deck.length} no monte`;
   const pile = R.discard.slice(-3);
   $('#discard').innerHTML = pile.map((c, i) => cardHTML(c,
     'big' + (i < pile.length - 1 ? ' under' : '') + (i === pile.length - 1 && R.justPlayed === c.id ? ' land' : ''),
     c.rot || 0)).join('');
-  R.justPlayed = null;
   const s = SUITS[R.suit];
   $('#suit').innerHTML = `<span class="swatch" style="background:${s.grad}"></span>Naipe: ${s.icon} ${s.nome}`;
   const st = $('#stack');
   st.hidden = R.stack === 0;
   st.textContent = `Acúmulo +${R.stack}`;
-  $('#hint').textContent = !R.revealed ? `Vez de ${nm(R.cur)}`
+  const myTurn = !online() || R.cur === ME;
+  $('#hint').textContent = !isOpen() || !myTurn ? `Vez de ${nm(R.cur)}`
     : R.drawn ? 'A carta comprada serve: jogue ou passe'
     : R.stack > 0 ? 'Responda com +2, +4 ou Inverter, ou compre o acúmulo' : '';
 }
 
 // ---------- Eventos ----------
-for (const p of [0,1]){
-  buildSide(p);
-  $(`#side${p}`).addEventListener('click', e => {
+for (const dom of [0, 1]){
+  buildSide(dom);
+  $(`#side${dom}`).addEventListener('click', e => {
     if (!R) return;
+    const p = sideP(dom);
+    if (online() && p !== ME) return;
     const act = e.target.closest('[data-act]');
-    if (act){
-      const a = act.dataset.act;
-      if (a === 'reveal' && R.cur === p && !R.over){ R.revealed = true; SFX.reveal(); render(); }
-      else if (a === 'draw') onDraw(p);
-      else if (a === 'sobra') onSobra(p);
-      else if (a === 'den') onDenuncia(p);
-    }
+    if (!act) return;
+    const a = act.dataset.act;
+    if (a === 'reveal' && R.cur === p && !R.over) dispatch(p, {t: 'reveal'});
+    else if (a === 'draw' && R.cur === p) dispatch(p, {t: 'draw'});
+    else if (a === 'sobra' && R.cur === p) dispatch(p, {t: 'sobra'});
+    else if (a === 'den') dispatch(p, {t: 'den'});
   });
 }
+$('#deck').onclick = () => {
+  if (!R || R.over || !isOpen()) return;
+  if (online() && R.cur !== ME) return;
+  dispatch(R.cur, {t: 'draw'});
+};
 
 // ---------- Arrastar a carta até o centro ----------
 const MOTION = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-let drag = null;
+let drag = null, busy = false;
 
 function ghostTransform(dx, dy, rot, scale){ return `translate(${dx}px,${dy}px) rotate(${rot}deg) scale(${scale})`; }
 
@@ -639,9 +735,9 @@ function makeGhost(cardEl, p){
   document.body.appendChild(g);
   g.style.left = r.left + 'px';
   g.style.top = r.top + 'px';
-  g.style.transform = ghostTransform(0, 0, p === 1 ? 180 : 0, 1);
+  g.style.transform = ghostTransform(0, 0, rotOf(p), 1);
   cardEl.classList.add('hidden');
-  return {g, r, rot: p === 1 ? 180 : 0};
+  return {g, r, rot: rotOf(p)};
 }
 
 function overPile(x, y){
@@ -659,11 +755,11 @@ function animateGhost(gh, dx, dy, scale, ms, done){
 }
 
 function flyToPile(gh, p, id){
-  const t = $('#discard .card:last-child').getBoundingClientRect();
+  const top = $('#discard .card:last-child'), t = top.getBoundingClientRect();
   const dx = (t.left + t.width / 2) - (gh.r.left + gh.r.width / 2);
   const dy = (t.top + t.height / 2) - (gh.r.top + gh.r.height / 2);
   busy = true;
-  animateGhost(gh, dx, dy, $("#discard .card:last-child").offsetWidth / gh.r.width, 240, () => { busy = false; playCard(p, id); });
+  animateGhost(gh, dx, dy, top.offsetWidth / gh.r.width, 240, () => { busy = false; requestPlay(p, id); });
 }
 
 function flyBack(gh, cardEl, shake){
@@ -673,13 +769,13 @@ function flyBack(gh, cardEl, shake){
   });
 }
 
-let busy = false;
 window.addEventListener('pointerdown', e => {
   if (!R || R.over || busy || drag) return;
   const card = e.target.closest('.side .hand .card[data-id]');
   if (!card) return;
-  const p = +card.closest('.side').id.slice(4);
-  if (p !== R.cur || !R.revealed) return;
+  const p = sideP(+card.closest('.side').id.slice(4));
+  if (online() && p !== ME) return;
+  if (p !== R.cur || !isOpen()) return;
   drag = {p, id: +card.dataset.id, el: card, x0: e.clientX, y0: e.clientY, gh: null, pid: e.pointerId};
 });
 
@@ -721,12 +817,213 @@ function endDrag(e, cancelled){
 }
 window.addEventListener('pointerup', e => endDrag(e, false));
 window.addEventListener('pointercancel', e => endDrag(e, true));
-$('#deck').onclick = () => R && onDraw(R.cur);
 
+// ---------- Rede (modo 2 celulares) ----------
+// A internet só é usada para os dois celulares se encontrarem; depois a partida vai direto entre eles.
+const PREFIXO = 'sobra-jogo-';
+const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // sem 0/O, 1/I/L, para não confundir
+const novoCodigo = () => Array.from({length: 5}, () => ALFABETO[Math.floor(Math.random() * ALFABETO.length)]).join('');
+const PARAMS = new URLSearchParams(location.search);
+function peerOpts(){
+  const ps = PARAMS.get('ps');                       // só para testes com servidor local: ?ps=host:porta
+  if (!ps) return {debug: 0};
+  const [host, port] = ps.split(':');
+  return {host, port: +port, path: '/', secure: false, debug: 0};
+}
+function inviteUrl(code){
+  const u = new URL(location.pathname, location.origin);
+  u.searchParams.set('sala', code);
+  if (PARAMS.get('ps')) u.searchParams.set('ps', PARAMS.get('ps'));
+  return u.toString();
+}
+function loadScript(src){
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail;
+    document.head.appendChild(s);
+  });
+}
+async function loadNet(){ await loadScript('vendor/peerjs.min.js'); await loadScript('vendor/qrcode.js'); }
+
+// Estado enviado ao convidado: sem as cartas do juiz e sem o monte
+function view(p){
+  return {...R, deck: null, deckN: R.deck.length, discard: R.discard.slice(-3),
+    hands: R.hands.map((h, i) => i === p ? h : h.length),
+    drawn: R.drawn ? (R.cur === p ? R.drawn : {id: -99}) : null};
+}
+function sync(){
+  if (!NET || NET.role !== 'host') return;
+  const ev = NET.out; NET.out = [];
+  if (R && NET.conn && NET.conn.open) NET.conn.send({t: 'state', r: view(1), g: {names: G.names, score: G.score}, ev});
+}
+function applyState(m){
+  G.names = m.g.names; G.score = m.g.score;
+  const r = m.r;
+  r.hands = r.hands.map(h => Array.isArray(h) ? h : Array.from({length: h}, (_, i) => ({id: -1 - i})));
+  r.deck = new Array(r.deckN);
+  const wasNew = !R;
+  R = r;
+  if (R.over && R.result){ if (OV !== 'round') showRoundEnd(); }
+  else if (OV) hideOverlay();
+  render();
+  if (wasNew) SFX.join();
+  for (const [name, ...args] of m.ev || []) { try { FXFN[name](...args); } catch (e) {} }
+  keepAwake();
+}
+
+async function createRoom(name){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Criando a sala…</div></div>`, 'net');
+  try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Abra o jogo com internet uma vez e tente de novo.'); }
+  MODE = 'online'; ME = 0;
+  G.names = [name, 'Convidado']; G.score = [0, 0]; G.starter = 0;
+  const code = novoCodigo();
+  const peer = new Peer(PREFIXO + code, peerOpts());
+  NET = {role: 'host', peer, conn: null, code, out: [], send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
+  peer.on('open', () => showLobby());
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id'){ peer.destroy(); createRoom(name); }
+    else if (!R) netError(netMsg(err));
+  });
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
+  peer.on('connection', conn => {
+    if (NET.conn && NET.conn.open && Date.now() - NET.last < 8000){   // sala cheia
+      conn.on('open', () => { conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); });
+      return;
+    }
+    NET.conn = conn;
+    NET.last = Date.now();
+    conn.on('data', m => onHostData(conn, m));
+    conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
+  });
+}
+
+function onHostData(conn, m){
+  if (!m || conn !== NET.conn) return;
+  NET.last = Date.now();
+  if (m.t === 'ping') return;
+  if (m.t === 'hello'){
+    G.names[1] = String(m.name || 'Convidado').slice(0, 14);
+    SFX.join();
+    keepAwake();
+    if (!R) newRound();                         // primeira vez: começa a partida
+    else if (R.over && R.result) showRoundEnd(); // voltou depois de cair: segue de onde parou
+    else { hideOverlay(); render(); }
+    sync();
+  } else if (m.t === 'act' && m.a) act(1, m.a);
+}
+
+async function joinRoom(code, name){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Entrando na sala ${esc(code)}…</div>
+    <button class="btn leave">Cancelar</button></div>`, 'net');
+  $('#overlay .leave').onclick = leave;
+  try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Confira a internet.'); }
+  MODE = 'online'; ME = 1;
+  try { localStorage.setItem('sobra-nome', name); } catch (e) {}
+  const peer = new Peer(undefined, peerOpts());
+  NET = {role: 'guest', peer, conn: null, code, name, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
+  peer.on('open', () => connectToHost());
+  peer.on('error', err => netError(err.type === 'peer-unavailable'
+    ? 'Sala não encontrada. Confira o código, ou peça para a outra pessoa criar uma sala nova.' : netMsg(err)));
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
+}
+
+function connectToHost(){
+  if (!NET || NET.role !== 'guest' || NET.peer.destroyed) return;
+  if (NET.peer.disconnected) NET.peer.reconnect();
+  const conn = NET.peer.connect(PREFIXO + NET.code, {reliable: true, serialization: 'json'});
+  NET.conn = conn;
+  conn.on('open', () => { NET.last = Date.now(); conn.send({t: 'hello', name: NET.name}); });
+  conn.on('data', m => {
+    NET.last = Date.now();
+    if (m && m.t === 'state') applyState(m);
+    else if (m && m.t === 'full') netError('Essa sala já tem dois jogadores.');
+  });
+  conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
+}
+
+function onDrop(){
+  if (!NET) return;
+  if (NET.role === 'guest'){
+    overlay(`<div class="panel">${LOGO}<div class="big-turn">A conexão caiu</div>
+      <div class="muted">Confira a internet dos dois celulares. A partida continua de onde parou.</div>
+      <button class="btn primary retry">Reconectar</button><button class="btn leave">Sair da sala</button></div>`, 'net');
+    $('#overlay .retry').onclick = () => { overlay(`<div class="panel">${LOGO}<div class="big-turn">Reconectando…</div></div>`, 'net'); connectToHost(); };
+    $('#overlay .leave').onclick = leave;
+  } else if (R){
+    showLobby(`${esc(nm(1))} saiu da partida. Quando abrir o link de novo, o jogo continua de onde parou.`);
+  }
+}
+
+function netMsg(err){
+  if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type))
+    return 'Sem conexão com o servidor. O modo 2 celulares precisa de internet para conectar.';
+  if (err.type === 'browser-incompatible') return 'Este navegador não suporta o modo 2 celulares.';
+  return 'Algo deu errado na conexão (' + err.type + ').';
+}
+function netError(msg){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Ops</div><div class="muted">${esc(msg)}</div>
+    <button class="btn primary leave">Voltar ao início</button></div>`, 'net');
+  $('#overlay .leave').onclick = leave;
+}
+function leave(){
+  try { NET && NET.peer && NET.peer.destroy(); } catch (e) {}
+  location.href = location.pathname + (PARAMS.get('ps') ? '?ps=' + PARAMS.get('ps') : '');
+}
+
+function showLobby(aviso){
+  const url = inviteUrl(NET.code);
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const zap = 'https://wa.me/?text=' + encodeURIComponent('Bora jogar SOBRA? Entra na minha sala: ' + url);
+  overlay(`<div class="panel">${LOGO}
+    <div class="muted">${aviso ? esc(aviso) : 'Peça para a outra pessoa apontar a câmera do celular para o código, ou envie o link.'}</div>
+    <div class="qr">${q.createSvgTag({cellSize: 4, margin: 2, scalable: true})}</div>
+    <div class="muted">Código da sala</div>
+    <div class="code" id="roomCode">${esc(NET.code)}</div>
+    <div class="row">
+      <a class="btn zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a>
+      <button class="btn copy">Copiar link</button>
+    </div>
+    <div class="waiting">Aguardando o outro jogador<span class="dots"></span></div>
+    <button class="btn leave">Cancelar</button></div>`, 'lobby');
+  $('#overlay .copy').onclick = async e => {
+    try { await navigator.clipboard.writeText(url); e.target.textContent = 'Link copiado!'; }
+    catch (err) { prompt('Copie o link:', url); }
+  };
+  $('#overlay .leave').onclick = leave;
+}
+
+// Batida de coração: os celulares trocam um sinal a cada 2 s.
+// Se o outro sumir por 8 s (fechou o jogo, apagou a tela, perdeu sinal), a conexão é dada como caída.
+setInterval(() => {
+  if (!NET || !NET.conn || !NET.conn.open) return;
+  try { NET.conn.send({t: 'ping'}); } catch (e) {}
+  if (Date.now() - (NET.last || Date.now()) > 8000){
+    const c = NET.conn; NET.conn = null;
+    try { c.close(); } catch (e) {}
+    onDrop();
+  }
+}, 2000);
+addEventListener('pagehide', () => { try { NET && NET.conn && NET.conn.close(); } catch (e) {} });
+
+// Mantém a tela acesa durante a partida online (se a tela apagar, a conexão cai)
+let wake = null;
+async function keepAwake(){
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wake) {
+    wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; });
+  } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (!online() || document.visibilityState !== 'visible') return;
+  keepAwake();
+  if (NET && NET.role === 'guest' && R && !(NET.conn && NET.conn.open)) connectToHost();
+});
+
+// ---------- Tela inicial ----------
 function start(){
-  $('#overlay').innerHTML = `<div class="panel">
-    <div class="logo"><img src="icons/icon.svg" alt="">SOBRA</div>
-    <div class="muted">2 jogadores · 1 celular deitado na mesa · offline</div>
+  const salaConvite = (PARAMS.get('sala') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  let nomeSalvo = '';
+  try { nomeSalvo = localStorage.getItem('sobra-nome') || ''; } catch (e) {}
+  const prefs = `
     <div class="themes" role="radiogroup" aria-label="Tema">
       <button data-theme-pick="dark" role="radio">🌙 Escuro</button>
       <button data-theme-pick="light" role="radio">☀️ Claro</button>
@@ -734,19 +1031,75 @@ function start(){
     <div class="themes" role="radiogroup" aria-label="Som">
       <button data-sound-pick="on" role="radio">🔊 Som ligado</button>
       <button data-sound-pick="off" role="radio">🔇 Sem som</button>
-    </div>
-    <input id="n2" maxlength="14" placeholder="Jogador de cima">
-    <input id="n1" maxlength="14" placeholder="Jogador de baixo">
-    <div class="rules">
+    </div>`;
+  const regras = `<div class="rules">
       <b>Igual ao UNO, só que caótico:</b><br>
       • +2 e +4 acumulam em qualquer ordem<br>
       • Inverter devolve o acúmulo<br>
       • 20 cartas na mão = perde a rodada<br>
       • TROCA troca as mãos inteiras<br>
       • Com 2 cartas, aperte <b>SOBRA!</b> antes de jogar
-    </div>
-    <button class="btn primary" id="startBtn">Começar</button></div>`;
-  $('#overlay').classList.add('on');
+    </div>`;
+
+  if (salaConvite){
+    overlay(`<div class="panel">${LOGO}
+      <div class="big-turn">Convite para a sala <b>${esc(salaConvite)}</b></div>
+      ${prefs}
+      <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
+      <button class="btn primary" id="joinBtn">Entrar na sala</button>
+      <button class="btn" id="toMesa">Jogar num celular só</button>
+      ${regras}</div>`, 'start');
+    $('#joinBtn').onclick = () => { SFX.unlock(); joinRoom(salaConvite, $('#myName').value.trim() || 'Convidado'); };
+    $('#toMesa').onclick = () => { location.href = location.pathname; };
+  } else {
+    overlay(`<div class="panel">${LOGO}
+      <div class="muted">Jogo de cartas caótico para 2</div>
+      ${prefs}
+      <div class="themes" role="tablist" aria-label="Modo">
+        <button data-mode-pick="mesa" role="tab">📱 1 celular</button>
+        <button data-mode-pick="online" role="tab">📱📱 2 celulares</button>
+      </div>
+      <div class="stack" id="modeMesa">
+        <div class="muted">Celular deitado na mesa entre os dois · funciona sem internet</div>
+        <input id="n2" maxlength="14" placeholder="Jogador de cima">
+        <input id="n1" maxlength="14" placeholder="Jogador de baixo">
+        <button class="btn primary" id="startBtn">Começar</button>
+      </div>
+      <div class="stack" id="modeOnline" hidden>
+        <div class="muted">Cada um no seu celular · precisa de internet só para conectar</div>
+        <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
+        <button class="btn primary" id="createBtn">Criar sala</button>
+        <div class="or">ou entre com um código</div>
+        <div class="row">
+          <input id="codeIn" maxlength="5" placeholder="Código" autocapitalize="characters" autocomplete="off">
+          <button class="btn" id="enterBtn">Entrar</button>
+        </div>
+      </div>
+      ${regras}</div>`, 'start');
+    const pickMode = m => {
+      $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online';
+      document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('on', b.dataset.modePick === m));
+      try { localStorage.setItem('sobra-modo', m); } catch (e) {}
+    };
+    let modo = 'mesa'; try { modo = localStorage.getItem('sobra-modo') === 'online' ? 'online' : 'mesa'; } catch (e) {}
+    document.querySelectorAll('[data-mode-pick]').forEach(b => b.onclick = () => pickMode(b.dataset.modePick));
+    pickMode(modo);
+    $('#startBtn').onclick = () => {
+      SFX.unlock();
+      MODE = 'mesa';
+      G.names = [$('#n1').value.trim() || 'Jogador de baixo', $('#n2').value.trim() || 'Jogador de cima'];
+      G.score = [0,0]; G.starter = 0;
+      newRound();
+    };
+    const meuNome = () => { const n = $('#myName').value.trim() || 'Jogador'; try { localStorage.setItem('sobra-nome', n); } catch (e) {} return n; };
+    $('#createBtn').onclick = () => { SFX.unlock(); createRoom(meuNome()); };
+    $('#codeIn').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+    $('#enterBtn').onclick = () => {
+      const c = $('#codeIn').value;
+      if (c.length !== 5){ $('#codeIn').focus(); return; }
+      SFX.unlock(); joinRoom(c, meuNome());
+    };
+  }
   document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => setTheme(b.dataset.themePick));
   setTheme(currentTheme());
   const paintSound = () => document.querySelectorAll('[data-sound-pick]').forEach(b => {
@@ -755,13 +1108,8 @@ function start(){
   });
   document.querySelectorAll('[data-sound-pick]').forEach(b => b.onclick = () => { SFX.set(b.dataset.soundPick === 'on'); paintSound(); });
   paintSound();
-  $('#startBtn').onclick = () => {
-    SFX.unlock();
-    G.names = [$('#n1').value.trim() || 'Jogador de baixo', $('#n2').value.trim() || 'Jogador de cima'];
-    G.score = [0,0]; G.starter = 0;
-    newRound();
-  };
 }
+
 // ---------- Tema ----------
 function currentTheme(){
   try { const t = localStorage.getItem('sobra-tema'); if (t === 'light' || t === 'dark') return t; } catch (e) {}
