@@ -332,7 +332,7 @@ function turmaAct(a, p){
   if (!T) return;
   if (a === 'reveal'){ T.open = true; SFX.go(); }
   else if (a === 'hide') T.open = false;
-  else if (a === 'skip'){ T.pos++; T.open = false; SFX.pass(); pop('PULOU', '#ffb020'); }
+  else if (a === 'skip'){ T.hist.push({p: -1, pos: T.pos}); T.pos++; T.open = false; SFX.pass(); pop('PULOU', '#ffb020'); }
   else if (a === 'plus'){
     p = +p; if (p === juiz()) return;
     T.pts[p]++; T.hist.push({p, pos: T.pos}); T.pos++; T.open = false; T.bump = p;
@@ -341,7 +341,8 @@ function turmaAct(a, p){
   }
   else if (a === 'undo'){
     const h = T.hist.pop(); if (!h) return;
-    T.pts[h.p]--; T.pos = h.pos; T.open = false; T.bump = -1; SFX.pass();
+    if (h.p >= 0) T.pts[h.p]--;
+    T.pos = h.pos; T.open = false; T.bump = -1; SFX.pass();
   }
   else if (a === 'end') return turmaEnd();
   render();
