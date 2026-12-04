@@ -28,6 +28,13 @@ Para instalar: no Android, menu do Chrome → *Instalar app*; no iPhone, Safari 
 Ao mudar qualquer página, troque também `VERSAO` em `sw.js` (por exemplo, `sobra-v2`).
 Assim os celulares que já instalaram baixam a versão nova.
 
-## Modo Turma (Quem é você? e VALENDO!)
+## Quem é você?
 
-Um celular só, sem pontuação automática (3 a 12 pessoas no **Quem é você?**, 2 a 12 no **VALENDO!**): cada nome tem um botão **+** e quem acertar primeiro ganha o ponto. No **Quem é você?**, quem segura o celular vê o personagem e a turma pergunta; no **VALENDO!**, a letra e o tema aparecem para todos, com 30 s por rodada. Os nomes cadastrados valem para os dois jogos.
+Para 3 a 12 pessoas, sem tempo e sem pontuação automática. O **juiz** vê o personagem e responde só sim ou não; o resto da turma pergunta. Quem acertar primeiro ganha o ponto (o juiz toca no **+** da pessoa), e a vez de juiz passa para o próximo da lista a cada personagem. O juiz não pontua.
+
+- **Neste celular:** o celular passa de mão em mão até o juiz da vez; funciona sem internet.
+- **Sala online:** cada um no seu celular (bom para jogar numa chamada de vídeo). Quem cria a sala mostra o QR code ou manda o link; dá para convidar mais gente no meio do jogo. O personagem só aparece no celular do juiz. Se alguém cair, a vez de juiz pula essa pessoa, e quem abrir o link de novo volta com os mesmos pontos.
+
+## Modo Turma do VALENDO!
+
+Um celular só, de 2 a 12 pessoas, sem pontuação automática: a letra e o tema aparecem para todos, com 30 s por rodada; cada nome tem um botão **+** e quem falar uma resposta válida primeiro ganha o ponto. Os nomes cadastrados valem também para o Quem é você? (neste celular).

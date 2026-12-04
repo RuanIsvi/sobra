@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16121f">
 <title>Quem é você?</title>
-<meta name="description" content="Descubra quem você é com perguntas de sim ou não, contra o relógio. Para 2, ou em turma num celular só.">
+<meta name="description" content="Um juiz vê o personagem e a turma pergunta, só sim ou não. De 3 a 12 pessoas, num celular só ou numa sala online.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -137,6 +137,9 @@ table.score tr.total td{font-weight:900;font-size:17px;color:var(--ink)}
 .tools > *{flex:1;padding:10px 6px;font-size:14px}
 .names{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .names button{padding:6px 10px;border-radius:999px;font-size:14px;font-weight:700;background:var(--panel);border:1px solid var(--line)}
+.trow small{font-weight:700;color:var(--muted);font-size:12px}
+.trow.off{opacity:.5}
+.list span.off{color:var(--muted)}
 .names button::after{content:' ✕';color:var(--muted)}
 table.score td.n{text-align:left}
 @media (prefers-reduced-motion:reduce){.go-btn,.ring.hurry,.card.pop{animation:none}#pop span.on{animation:none;opacity:1}}
@@ -145,7 +148,6 @@ table.score td.n{text-align:left}
 </head>
 <body>
 <div class="app" id="app">
-  <div class="bar" id="bar"></div>
   <div class="status" id="status"></div>
   <div class="stage" id="stage"></div>
 </div>
@@ -195,306 +197,207 @@ const CATS = {
     'Salto alto', 'Glitter', 'Bola de futebol'
   ]}
 };
-const RODADAS = 3, PASSES = 3, TEMPOS = [60, 90, 120];
-
 // ---------- Estado ----------
-const N = 2;
-const next = p => (p + 1) % N;
-const G = {names: ['Jogador 1', 'Jogador 2'], starter: 0, cats: Object.keys(CATS), tempo: 90};
-let S = null;            // estado da partida (rodado no modo 1 celular ou no celular de quem criou a sala)
-let startT = 0;          // instante local em que o cronômetro começou
+// Um modo só: a turma. O juiz vê o personagem e responde sim ou não; todo o resto pergunta.
+// O juiz muda a cada personagem, na ordem dos nomes, e não ganha ponto. Quem acertar primeiro ganha +1.
+// Neste celular: o celular passa de mão em mão. Sala online: cada um no seu (ex.: numa chamada de vídeo).
+const MIN = 3, MAX = 12;
 const $ = s => document.querySelector(s);
-const nm = p => G.names[p];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-let MODE = 'mesa', ME = 0, NET = null, OV = null;
+const G = {cats: Object.keys(CATS)};
+let MODE = 'local', ME = 0, NET = null, OV = null;
+let T = null;   // partida completa: só existe no celular que roda as regras (este celular, ou quem criou a sala)
+let V = null;   // o que este celular enxerga (no convidado, vem pela rede; o personagem só chega para o juiz)
 const online = () => MODE === 'online';
 const isHost = () => !online() || NET.role === 'host';
-const helperOf = () => next(S.cur);                       // quem vê o personagem e responde
-const LIMITE = () => S ? S.tempo : G.tempo;
-const elapsed = () => Math.min((performance.now() - startT) / 1000, LIMITE());
-const atual = () => S.deck[S.pos % S.deck.length];
-const pontos = p => S.score[p].reduce((s, x) => s + x, 0);
 
 function embaralhar(a){
   for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+function novoBaralho(){
+  const cats = G.cats.length ? G.cats : Object.keys(CATS);
+  return embaralhar(cats.flatMap(c => CATS[c].itens.map(n => [n, c])));
+}
+const catLabel = c => `${CATS[c].ico} ${CATS[c].nome}`;
+const nameClass = n => n.length > 16 ? 'long' : (n.length > 10 ? 'mid' : '');
 
-// ---------- Efeitos sincronizados ----------
-const FXFN = {pop: (t, c) => pop(t, c), sfx: (k, a) => SFX[k](a), confetti: () => confetti()};
+// ---------- Efeitos (no online, repetidos em todos os celulares) ----------
+const FXFN = {pop: (t, c) => pop(t, c), sfx: k => SFX[k](), confetti: () => confetti(),
+              burst: () => burst(innerWidth / 2, innerHeight / 3, 50, 1.4)};
 function fx(name, ...args){
   try { FXFN[name](...args); } catch (e) {}
   if (NET && NET.role === 'host') NET.out.push([name, ...args]);
 }
 
-// ---------- Regras ----------
-function newMatch(){
-  const cats = G.cats.length ? G.cats : Object.keys(CATS);
-  const deck = embaralhar(cats.flatMap(c => CATS[c].itens.map(n => [n, c])));
-  S = {turn: 0, cur: G.starter, phase: 'ready', deck, pos: 0, tempo: G.tempo, score: [[], []],
-       items: [], passes: 0, turnId: 0, starter: G.starter};
-  hideOverlay(); keepAwake();
-  render();
+// ---------- Regras (só no celular que manda) ----------
+function novaPartida(names){
+  T = {names, pts: names.map(() => 0), on: names.map(() => true), keys: names.map((_, i) => i ? null : 'host'),
+       deck: novoBaralho(), pos: 0, j: 0, open: false, hist: [], ended: false, started: true, bump: -1};
 }
-
-function doGo(p){
-  if (S.phase !== 'ready') return;
-  if (online() && p !== S.cur) return;                     // no online, quem adivinha começa
-  S.phase = 'running'; S.items = []; S.passes = 0; S.turnId++;
-  startT = performance.now();
-  fx('sfx', 'go');
-  render();
+function proxJuiz(j){
+  const n = T.names.length;
+  for (let k = 1; k <= n; k++){ const x = (j + k) % n; if (T.on[x]) return x; }
+  return j;
 }
+function avancar(){ T.pos++; T.j = proxJuiz(T.j); T.open = false; }
+function conectados(){ return T.on.filter(Boolean).length; }
 
-function doOk(p){
-  if (S.phase !== 'running') return;
-  if (online() && p !== helperOf()) return;                // só quem vê o personagem confirma
-  const [n, c] = atual();
-  S.items.push({n, c, k: 'ok'}); S.pos++;
-  fx('sfx', 'ok'); fx('pop', 'ACERTOU!', '#1fbf6a');
-  render();
-}
-
-function doPass(p){
-  if (S.phase !== 'running' || S.passes >= PASSES) return;
-  const [n, c] = atual();
-  S.items.push({n, c, k: 'pass'}); S.pos++; S.passes++;
-  fx('sfx', 'pass'); fx('pop', 'PASSOU', '#ffb020');
-  render();
-}
-
-function timeUp(){
-  if (S.phase !== 'running') return;
-  const [n, c] = atual();
-  S.items.push({n, c, k: 'tempo'}); S.pos++;
-  S.score[S.cur].push(S.items.filter(x => x.k === 'ok').length);
-  S.phase = 'result';
-  fx('sfx', 'timeout'); fx('pop', 'TEMPO!', '#ff4d4d');
-  render();
-}
-
-function doNext(){
-  if (S.phase !== 'result') return;
-  S.turn++;
-  if (S.turn >= RODADAS * N){
-    S.phase = 'end';
-    fx('confetti'); fx('sfx', 'win');
-    render(); showEnd();
-    return;
+function act(p, a, x){
+  if (!T) return;
+  const host = p === 0 || !online();
+  const juiz = !online() || p === T.j;
+  T.bump = -1;
+  if (a === 'start' && host && !T.started && conectados() >= MIN){
+    T.started = true; T.deck = novoBaralho(); T.pos = 0; T.hist = []; T.j = T.on[0] ? 0 : proxJuiz(0);
+    fx('sfx', 'go');
+    if (OV === 'lobby') hideOverlay();
   }
-  S.cur = next(S.cur); S.phase = 'ready'; S.items = [];
+  else if (!T.started) return;
+  else if (a === 'reveal' && juiz){ T.open = true; fx('sfx', 'go'); }
+  else if (a === 'hide' && juiz) T.open = false;
+  else if (a === 'skip' && juiz && !T.ended){
+    T.hist.push({p: -1, pos: T.pos, j: T.j}); avancar();
+    fx('sfx', 'pass'); fx('pop', 'PULOU', '#ffb020');
+  }
+  else if (a === 'plus' && juiz && !T.ended){
+    x = +x;
+    if (!(x >= 0 && x < T.names.length) || x === T.j) return;
+    T.pts[x]++; T.hist.push({p: x, pos: T.pos, j: T.j}); avancar(); T.bump = x;
+    fx('sfx', 'ok'); fx('pop', `+1 ${T.names[x]}!`, '#1fbf6a'); fx('burst');
+  }
+  else if (a === 'undo' && (juiz || host) && !T.ended){
+    const h = T.hist.pop(); if (!h) return;
+    if (h.p >= 0) T.pts[h.p]--;
+    T.pos = h.pos; T.j = T.on[h.j] ? h.j : proxJuiz(h.j); T.open = false;
+    fx('sfx', 'pass');
+  }
+  else if (a === 'end' && host && !T.ended){
+    T.ended = true; T.open = false;
+    if (Math.max(...T.pts) > 0){ fx('confetti'); fx('sfx', 'win'); }
+  }
+  else if (a === 'continue' && host) T.ended = false;
+  else if (a === 'again' && host){
+    T.pts = T.pts.map(() => 0); T.deck = novoBaralho(); T.pos = 0; T.hist = []; T.ended = false; T.open = false;
+    T.j = T.on[0] ? 0 : proxJuiz(0);
+  }
+  else return;
+  update();
+}
+
+// o que o jogador p pode ver (no online, o personagem só vai para o juiz)
+function view(p){
+  return {names: T.names, pts: T.pts, on: T.on, pos: T.pos, j: T.j, open: T.open, nh: T.hist.length,
+          ended: T.ended, started: T.started, bump: T.bump, code: NET ? NET.code : '',
+          card: (!online() || p === T.j) && T.started ? T.deck[T.pos % T.deck.length] : null};
+}
+function update(){
+  if (online()) sync();
+  V = view(ME);
   render();
 }
 
-function again(){ if (!S || S.phase !== 'end') return; G.starter = next(G.starter); newMatch(); }
-
-// No celular que roda as regras, o tempo acaba a vez
-setInterval(() => {
-  if (!S || !isHost() || S.phase !== 'running') return;
-  if (elapsed() >= LIMITE()){ timeUp(); sync(); }
-}, 100);
-
-// ---------- Ações ----------
-function act(p, a){
-  if (!S) return;
-  if (a.t === 'go') doGo(p);
-  else if (a.t === 'ok') doOk(p);
-  else if (a.t === 'pass') doPass(p);
-  else if (a.t === 'next') doNext();
-  else if (a.t === 'again') again();
-  sync();
-}
-function dispatch(a){
-  if (online() && NET.role === 'guest') NET.send({t: 'act', a});
-  else act(online() ? ME : 0, a);
+// ---------- Ações dos botões ----------
+function dispatch(a, x){
+  if (online() && NET.role === 'guest') NET.send({t: 'act', a, x});
+  else act(ME, a, x);
 }
 $('#stage').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b || b.disabled) return;
-  if (MODE === 'turma') return turmaAct(b.dataset.act, b.dataset.p);
-  if (S) dispatch({t: b.dataset.act});
+  if (b.dataset.act === 'invite') return showLobby();
+  if (b.dataset.act === 'leave') return confirmarSaida();
+  if (V) dispatch(b.dataset.act, b.dataset.p);
 });
 
-// ---------- Modo turma: um celular, todo mundo adivinha ----------
-// O juiz segura o celular, vê o personagem e responde sim ou não; a turma toda pergunta.
-// O juiz muda a cada personagem novo, seguindo a ordem dos nomes, e não pode ganhar ponto.
-// Quem acertar primeiro ganha ponto no "+". Sem tempo e sem pontuação automática.
-let T = null;
-function turmaStart(names){
-  const cats = G.cats.length ? G.cats : Object.keys(CATS);
-  T = {names, pts: names.map(() => 0), deck: embaralhar(cats.flatMap(c => CATS[c].itens.map(n => [n, c]))),
-       pos: 0, open: false, hist: [], bump: -1};
-  MODE = 'turma'; S = null;
-  hideOverlay(); keepAwake(); render();
-}
-function turmaAct(a, p){
-  if (!T) return;
-  if (a === 'reveal'){ T.open = true; SFX.go(); }
-  else if (a === 'hide') T.open = false;
-  else if (a === 'skip'){ T.hist.push({p: -1, pos: T.pos}); T.pos++; T.open = false; SFX.pass(); pop('PULOU', '#ffb020'); }
-  else if (a === 'plus'){
-    p = +p; if (p === juiz()) return;
-    T.pts[p]++; T.hist.push({p, pos: T.pos}); T.pos++; T.open = false; T.bump = p;
-    SFX.ok(); pop(`+1 ${T.names[p]}!`, '#1fbf6a');
-    burst(innerWidth / 2, innerHeight / 3, 50, 1.4);
-  }
-  else if (a === 'undo'){
-    const h = T.hist.pop(); if (!h) return;
-    if (h.p >= 0) T.pts[h.p]--;
-    T.pos = h.pos; T.open = false; T.bump = -1; SFX.pass();
-  }
-  else if (a === 'end') return turmaEnd();
-  render();
-  T.bump = -1;
-}
-function juiz(){ return T.pos % T.names.length; }
-function renderTurma(){
-  $('#bar').innerHTML = '';
-  const j = juiz();
-  $('#status').textContent = `👥 Turma · personagem ${T.pos + 1} · ⚖️ juiz: ${T.names[j]}`;
-  const [n, c] = T.deck[T.pos % T.deck.length];
-  const max = Math.max(...T.pts);
-  const card = T.open
-    ? `<div class="card pop" data-act="hide"><div class="in"><div class="cat">${catLabel(c)}</div><div class="name ${nameClass(n)}">${esc(n)}</div></div></div>
-       <div class="muted">Só você olha, <b>${esc(T.names[j])}</b>! Responda <b>sim</b> ou <b>não</b>. Toque no card para esconder.</div>`
-    : `<div class="card closed" data-act="reveal"><div class="in"><div class="eye">⚖️</div><div class="name">Juiz: ${esc(T.names[j])}</div><div class="cat">passe o celular · só o juiz toca para ver</div></div></div>`;
-  const rows = T.names.map((nome, i) => `<div class="trow ${max > 0 && T.pts[i] === max ? 'top1' : ''} ${T.bump === i ? 'bump' : ''} ${i === j ? 'judge' : ''}">
-      <span class="nm">${i === j ? '⚖️ ' : ''}${esc(nome)}</span><span class="pts">${T.pts[i]}</span>
-      ${i === j ? '<span class="jtag">juiz</span>' : `<button class="plus" data-act="plus" data-p="${i}" ${T.open ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button>`}</div>`).join('');
-  $('#stage').innerHTML = `${card}
-    <div class="lead">Quem acertou? O juiz toca no <b>+</b> e o celular passa para o próximo juiz.</div>
-    <div class="tlist">${rows}</div>
-    <div class="tools">
-      <button class="btn" data-act="skip" ${T.open ? '' : 'disabled'}>⏭️ Pular</button>
-      <button class="btn" data-act="undo" ${T.hist.length ? '' : 'disabled'}>↩️ Desfazer</button>
-      <button class="btn" data-act="end">🏁 Encerrar</button>
-    </div>`;
-}
-function turmaEnd(){
-  const ordem = T.names.map((n, i) => [n, T.pts[i]]).sort((a, b) => b[1] - a[1]);
-  const top = ordem[0][1], lideres = ordem.filter(x => x[1] === top && top > 0).map(x => x[0]);
-  const medalha = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}º`;
-  let pos = 0;
-  const rows = ordem.map((x, i) => { if (i && x[1] < ordem[i - 1][1]) pos = i; return `<tr><td>${medalha(pos)}</td><td class="n">${esc(x[0])}</td><td>${x[1]}</td></tr>`; }).join('');
-  if (top > 0){ confetti(); SFX.win(); }
-  overlay(`<div class="panel">${LOGO}
-    <div class="winner">${!lideres.length ? 'Ninguém pontuou 😅' : lideres.length > 1 ? `Empate: <b>${lideres.map(esc).join(' e ')}</b> 🤝` : `<b>${esc(lideres[0])}</b> venceu! 🏆`}</div>
-    <table class="score"><tr><th></th><th class="n">Quem</th><th>Pontos</th></tr>${rows}</table>
-    <button class="btn primary back">Continuar jogando</button>
-    <button class="btn again">Zerar e jogar de novo</button>
-    <button class="btn leave">Menu de jogos</button></div>`, 'end');
-  $('#overlay .back').onclick = () => { hideOverlay(); render(); };
-  $('#overlay .again').onclick = () => turmaStart(T.names);
-  $('#overlay .leave').onclick = () => leave(true);
-}
-
-// ---------- Render ----------
-function renderBar(){
-  $('#bar').innerHTML = [0, 1].map(p => {
-    const slots = Array.from({length: RODADAS}, (_, i) => {
-      const x = S.score[p][i];
-      if (x !== undefined) return `<div class="slot done">${x}</div>`;
-      const now = S.phase !== 'end' && S.cur === p && i === S.score[p].length;
-      return `<div class="slot ${now ? 'now' : ''}">${now ? '●' : '·'}</div>`;
-    }).join('');
-    const me = online() && p === ME ? ' (você)' : '';
-    return `<div class="pl ${S.cur === p && S.phase !== 'end' ? 'cur' : ''}"><div class="top"><span class="nm">${esc(nm(p))}${me}</span><span class="pts">${pontos(p)}</span></div><div class="slots">${slots}</div></div>`;
-  }).join('');
-  const rodada = Math.min(Math.floor(S.turn / N) + 1, RODADAS);
-  $('#status').textContent = S.phase === 'end' ? 'Fim de jogo' : `Rodada ${rodada} de ${RODADAS} · ${S.tempo} s por vez`;
-}
-
-const catLabel = c => `${CATS[c].ico} ${CATS[c].nome}`;
-const nameClass = n => n.length > 16 ? 'long' : (n.length > 10 ? 'mid' : '');
-const acertos = () => S.items.filter(x => x.k === 'ok').length;
-
-let lastCard = null;
-function renderStage(){
-  const st = $('#stage');
-  const g = S.cur, h = helperOf();
-  const souAdivinho = online() && ME === g;
-  if (S.phase === 'ready'){
-    if (!online()){
-      st.innerHTML = `<div class="eye">🙈</div>
-        <h2>Vez de ${esc(nm(g))} adivinhar</h2>
-        <div class="lead"><b>${esc(nm(h))}</b> segura o celular e responde só <b>sim</b> ou <b>não</b>.<br>${esc(nm(g))}, não olhe a tela!</div>
-        <div class="ctrl"><button class="big go-btn" data-act="go">Começar ▶</button></div>`;
-    } else if (souAdivinho){
-      st.innerHTML = `<div class="eye">🎭</div><h2>Sua vez de adivinhar!</h2>
-        <div class="lead">${esc(nm(h))} vai ver quem você é. Faça perguntas de <b>sim ou não</b> e acerte o máximo em ${S.tempo} s.</div>
-        <div class="ctrl"><button class="big go-btn" data-act="go">Começar ▶</button></div>`;
-    } else {
-      st.innerHTML = `<div class="eye">👀</div><h2>Vez de ${esc(nm(g))} adivinhar</h2>
-        <div class="lead">Você vai ver o personagem e responder só <b>sim</b> ou <b>não</b>.<br>Esperando ${esc(nm(g))} começar<span class="dots"></span></div>`;
-    }
-    lastCard = null;
-  } else if (S.phase === 'running'){
-    const [n, c] = atual();
-    const restam = PASSES - S.passes;
-    const passBtn = `<button class="big pass-btn" data-act="pass" ${restam ? '' : 'disabled'}>⏭️ Passar (${restam})</button>`;
-    if (souAdivinho){
-      st.innerHTML = `<div class="ring huge" id="ring"><span id="clock"></span></div>
-        <div class="count"><b>${acertos()}</b>acerto${acertos() === 1 ? '' : 's'}</div>
-        <div class="hint">Dica: ${catLabel(c)}</div>
-        <div class="lead">Pergunte! Só vale <b>sim</b> ou <b>não</b>.<br>Quando acertar, ${esc(nm(h))} confirma.</div>
-        <div class="ctrl">${passBtn}</div>`;
-    } else {
-      const novo = lastCard !== S.pos;
-      st.innerHTML = `<div class="meta"><div class="ring" id="ring"><span id="clock"></span></div><div class="count"><b>${acertos()}</b>acerto${acertos() === 1 ? '' : 's'}</div></div>
-        <div class="card ${novo ? 'pop' : ''}"><div class="in"><div class="cat">${catLabel(c)}</div><div class="name ${nameClass(n)}">${esc(n)}</div></div></div>
-        <div class="muted">${online() ? `Só você vê. Responda sim ou não para ${esc(nm(g))}.` : `${esc(nm(g))} pergunta, você responde sim ou não.`}</div>
-        <div class="ctrl">${passBtn}<button class="big ok-btn" data-act="ok">✅ Acertou</button></div>`;
-      lastCard = S.pos;
-    }
-  } else if (S.phase === 'result'){
-    const ico = {ok: '✅', pass: '⏭️', tempo: '⌛'};
-    const lista = S.items.map(x => `<span class="${x.k === 'ok' ? 'ok' : 'no'}">${ico[x.k]} ${esc(x.n)}</span>`).join('');
-    const ult = S.turn + 1 >= RODADAS * N;
-    st.innerHTML = `<div class="eye">⏱️</div><h2>${esc(nm(g))} acertou ${acertos()}!</h2>
-      <div class="list">${lista}</div>
-      <div class="muted">⌛ = era esse quando o tempo acabou</div>
-      <div class="ctrl"><button class="big go-btn" data-act="next">${ult ? 'Ver resultado' : `Vez de ${esc(nm(h))} ▶`}</button></div>`;
-    lastCard = null;
-  } else st.innerHTML = '';
-}
-
+// ---------- Tela do jogo ----------
 function render(){
-  if (MODE === 'turma' && T) return renderTurma();
-  if (!S) return;
-  renderBar(); renderStage(); drawClock();
+  if (!V) return;
+  if (online() && !V.started){ if (isHost()) refreshLobby(); else showWait(); return; }
+  if (V.ended){ if (OV !== 'end') showEnd(); else fillEnd(); }
+  else if (OV === 'end' || OV === 'wait' || (OV === 'lobby' && !isHost())) hideOverlay();
+  if (OV === 'lobby') refreshLobby();
+  renderGame();
 }
 
-let lastTick = null;
-function drawClock(){
-  const ring = $('#ring');
-  if (!ring || !S || S.phase !== 'running') { lastTick = null; return; }
-  const t = elapsed(), rest = Math.max(LIMITE() - t, 0);
-  ring.style.setProperty('--p', (t / LIMITE()).toFixed(4));
-  ring.classList.toggle('hurry', rest <= 10);
-  const sec = Math.ceil(rest);
-  $('#clock').textContent = sec;
-  if (sec <= 5 && sec > 0 && sec !== lastTick){ lastTick = sec; SFX.tick(); }
+function renderGame(){
+  const j = V.j, n = V.names, eu = online() ? ME : -1;
+  const souJuiz = !online() || ME === j;
+  $('#status').textContent = `👥 Personagem ${V.pos + 1} · ⚖️ juiz: ${n[j]}${online() ? ` · sala ${V.code}` : ''}`;
+  let card, dica;
+  if (!online()){
+    if (V.open){
+      const [nome, c] = V.card;
+      card = `<div class="card pop" data-act="hide"><div class="in"><div class="cat">${catLabel(c)}</div><div class="name ${nameClass(nome)}">${esc(nome)}</div></div></div>`;
+      dica = `Só você olha, <b>${esc(n[j])}</b>! Responda <b>sim</b> ou <b>não</b>. Toque no card para esconder.`;
+    } else {
+      card = `<div class="card closed" data-act="reveal"><div class="in"><div class="eye">⚖️</div><div class="name">Juiz: ${esc(n[j])}</div><div class="cat">passe o celular · só o juiz toca para ver</div></div></div>`;
+      dica = 'Quem acertar primeiro ganha o ponto. O juiz toca no <b>+</b> e o celular passa para o próximo juiz.';
+    }
+  } else if (souJuiz && V.card){
+    const [nome, c] = V.card;
+    card = `<div class="card ${renderGame.last !== V.pos ? 'pop' : ''}"><div class="in"><div class="cat">${catLabel(c)}</div><div class="name ${nameClass(nome)}">${esc(nome)}</div></div></div>`;
+    dica = '<b>Você é o juiz!</b> Só você vê. Responda <b>sim</b> ou <b>não</b> na chamada e toque no <b>+</b> de quem acertar primeiro.';
+  } else {
+    card = `<div class="card closed"><div class="in"><div class="eye">⚖️</div><div class="name">Juiz: ${esc(n[j])}</div><div class="cat">${esc(n[j])} está vendo o personagem</div></div></div>`;
+    dica = 'Pergunte! Só vale <b>sim</b> ou <b>não</b>. Quem acertar primeiro ganha o ponto.';
+  }
+  renderGame.last = V.pos;
+  const podeDar = !online() ? V.open : souJuiz;
+  const max = Math.max(...V.pts);
+  const rows = n.map((nome, i) => {
+    const off = online() && !V.on[i];
+    const lado = i === j ? '<span class="jtag">juiz</span>'
+      : souJuiz ? `<button class="plus" data-act="plus" data-p="${i}" ${podeDar && !off ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button>` : '';
+    return `<div class="trow ${max > 0 && V.pts[i] === max ? 'top1' : ''} ${V.bump === i ? 'bump' : ''} ${i === j ? 'judge' : ''} ${off ? 'off' : ''}">
+      <span class="nm">${i === j ? '⚖️ ' : ''}${esc(nome)}${i === eu ? ' <small>(você)</small>' : ''}${off ? ' <small>📴 saiu</small>' : ''}</span><span class="pts">${V.pts[i]}</span>${lado}</div>`;
+  }).join('');
+  const host = isHost();
+  const tools = [];
+  if (souJuiz) tools.push(`<button class="btn" data-act="skip" ${!online() && !V.open ? 'disabled' : ''}>⏭️ Pular</button>`);
+  if (souJuiz || host) tools.push(`<button class="btn" data-act="undo" ${V.nh ? '' : 'disabled'}>↩️ Desfazer</button>`);
+  if (online() && host) tools.push('<button class="btn" data-act="invite">➕ Convidar</button>');
+  if (host) tools.push('<button class="btn" data-act="end">🏁 Encerrar</button>');
+  else tools.push('<button class="btn" data-act="leave">🚪 Sair</button>');
+  $('#stage').innerHTML = `${card}<div class="lead">${dica}</div>
+    <div class="tlist">${rows}</div><div class="tools">${tools.join('')}</div>`;
 }
-(function loop(){ if (S && S.phase === 'running') drawClock(); requestAnimationFrame(loop); })();
 
-// ---------- Telas ----------
+// ---------- Telas por cima ----------
 function overlay(html, kind){ $('#overlay').innerHTML = html; $('#overlay').classList.add('on'); OV = kind; }
 function hideOverlay(){ $('#overlay').classList.remove('on'); OV = null; }
 const LOGO = `<div class="logo"><div class="lic">🎭</div>Quem é você?</div>`;
 
+function placar(){
+  const ordem = V.names.map((n, i) => [n, V.pts[i]]).sort((a, b) => b[1] - a[1]);
+  const top = ordem[0][1], lideres = ordem.filter(x => x[1] === top && top > 0).map(x => x[0]);
+  const medalha = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}º`;
+  let pos = 0;
+  const rows = ordem.map((x, i) => { if (i && x[1] < ordem[i - 1][1]) pos = i; return `<tr><td>${medalha(pos)}</td><td class="n">${esc(x[0])}</td><td>${x[1]}</td></tr>`; }).join('');
+  return `<div class="winner">${!lideres.length ? 'Ninguém pontuou 😅' : lideres.length > 1 ? `Empate: <b>${lideres.map(esc).join(' e ')}</b> 🤝` : `<b>${esc(lideres[0])}</b> venceu! 🏆`}</div>
+    <table class="score"><tr><th></th><th class="n">Quem</th><th>Pontos</th></tr>${rows}</table>`;
+}
 function showEnd(){
-  const t0 = pontos(0), t1 = pontos(1);
-  const w = t0 === t1 ? -1 : (t0 > t1 ? 0 : 1);
-  const rows = Array.from({length: RODADAS}, (_, i) => `<tr><td>${i + 1}</td><td>${S.score[0][i] ?? '–'}</td><td>${S.score[1][i] ?? '–'}</td></tr>`).join('');
-  overlay(`<div class="panel">${LOGO}
-    <div class="winner">${w < 0 ? 'Empate! 🤝' : `<b>${esc(nm(w))}</b> venceu! 🏆`}</div>
-    <table class="score"><tr><th>Rodada</th><th>${esc(nm(0))}</th><th>${esc(nm(1))}</th></tr>${rows}
-      <tr class="total"><td>Total</td><td>${t0}</td><td>${t1}</td></tr></table>
-    <button class="btn primary again">Jogar de novo</button>
-    <button class="btn leave">${online() ? 'Sair da sala' : 'Menu de jogos'}</button></div>`, 'end');
-  $('#overlay .again').onclick = () => dispatch({t: 'again'});
-  $('#overlay .leave').onclick = () => leave(true);
+  const botoes = isHost()
+    ? `<button class="btn primary back">Continuar jogando</button>
+       <button class="btn again">Zerar e jogar de novo</button>
+       <button class="btn leave">${online() ? 'Fechar a sala' : 'Menu de jogos'}</button>`
+    : `<div class="muted">Esperando ${esc(V.names[0])} decidir se continua<span class="dots"></span></div>
+       <button class="btn leave">Sair da sala</button>`;
+  overlay(`<div class="panel">${LOGO}<div id="endBox">${placar()}</div>${botoes}</div>`, 'end');
+  const b = $('#overlay .back'), a = $('#overlay .again');
+  if (b) b.onclick = () => dispatch('continue');
+  if (a) a.onclick = () => dispatch('again');
+  $('#overlay .leave').onclick = () => leave(isHost() && !online());
+}
+function fillEnd(){ const e = $('#endBox'); if (e) e.innerHTML = placar(); }
+
+function confirmarSaida(){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Sair da sala?</div>
+    <div class="muted">Se mudar de ideia, abra o link de novo: seus pontos continuam guardados.</div>
+    <button class="btn primary stay">Continuar jogando</button><button class="btn leave">Sair</button></div>`, 'confirm');
+  $('#overlay .stay').onclick = () => { hideOverlay(); render(); };
+  $('#overlay .leave').onclick = () => leave(false);
 }
 
 function pop(text, color){
@@ -566,7 +469,7 @@ const SFX = (() => {
   };
 })();
 
-// ---------- Rede (modo 2 celulares) ----------
+// ---------- Rede (sala online) ----------
 const PREFIXO = 'quem-jogo-';
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const novoCodigo = () => Array.from({length: 5}, () => ALFABETO[Math.floor(Math.random() * ALFABETO.length)]).join('');
@@ -609,23 +512,21 @@ async function loadIce(){
 }
 async function loadNet(){ await loadScript('vendor/peerjs.min.js'); await loadScript('vendor/qrcode.js'); await loadIce(); }
 
+// Quem criou a sala roda as regras e manda para cada celular só o que ele pode ver.
 function sync(){
-  if (!NET || NET.role !== 'host') return;
+  if (!NET || NET.role !== 'host' || !T) return;
   const ev = NET.out; NET.out = [];
-  if (S && NET.conn && NET.conn.open)
-    NET.conn.send({t: 'state', s: S, el: S.phase === 'running' ? elapsed() : 0, g: {names: G.names}, ev});
+  for (const [conn, i] of NET.conns) if (conn.open) {
+    try { conn.send({t: 'state', v: view(i), me: i, ev}); } catch (e) {}
+  }
 }
 function applyState(m){
   if (NET){ NET.gotState = true; clearTimeout(NET.t3); }
-  G.names = m.g.names;
-  const wasNew = !S, prev = S;
-  S = m.s;
-  // relógio local do convidado, alinhado com o do juiz
-  if (S.phase === 'running' && (!prev || prev.turnId !== S.turnId || prev.phase !== 'running')) startT = performance.now() - m.el * 1000;
-  if (S.phase === 'end'){ if (OV !== 'end') showEnd(); }
-  else if (OV) hideOverlay();
+  const novo = !V;
+  ME = m.me; V = m.v;
+  if (OV === 'net' || OV === 'join') hideOverlay();
   render();
-  if (wasNew) SFX.join();
+  if (novo) SFX.join();
   for (const [name, ...args] of m.ev || []) { try { FXFN[name](...args); } catch (e) {} }
   keepAwake();
 }
@@ -634,97 +535,123 @@ async function createRoom(name){
   overlay(`<div class="panel">${LOGO}<div class="big-turn">Criando a sala…</div></div>`, 'net');
   try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Abra o jogo com internet uma vez e tente de novo.'); }
   MODE = 'online'; ME = 0;
-  G.names = [name, 'Convidado']; G.starter = 0;
+  novaPartida([name]); T.started = false;
+  V = view(0);
   const code = novoCodigo();
   const peer = new Peer(PREFIXO + code, peerOpts());
-  NET = {role: 'host', peer, conn: null, code, out: [], last: 0, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
-  peer.on('open', () => showLobby());
+  NET = {role: 'host', peer, conns: new Map(), last: new Map(), code, out: []};
+  V.code = code;
+  peer.on('open', () => { if (!T.started) showLobby(); });
   peer.on('error', err => {
     if (err.type === 'unavailable-id'){ peer.destroy(); createRoom(name); }
-    else if (!S) netError(netMsg(err));
+    else if (!T.started) netError(netMsg(err));
   });
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
   peer.on('connection', conn => {
-    if (NET.conn && NET.conn.open && Date.now() - NET.last < 8000){   // sala cheia
-      conn.on('open', () => { conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); });
-      return;
-    }
-    NET.conn = conn; NET.last = Date.now();
     conn.on('data', m => onHostData(conn, m));
-    conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
+    conn.on('close', () => saiu(conn));
   });
 }
 function onHostData(conn, m){
-  if (!m || conn !== NET.conn) return;
-  NET.last = Date.now();
+  if (!m) return;
+  NET.last.set(conn, Date.now());
   if (m.t === 'ping') return;
   if (m.t === 'hello'){
-    G.names[1] = String(m.name || 'Convidado').slice(0, 14);
+    const key = String(m.key || '').slice(0, 40) || Math.random().toString(36);
+    let i = T.keys.indexOf(key);
+    if (i < 0){
+      if (T.names.length >= MAX){ conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); return; }
+      let nome = String(m.name || 'Convidado').trim().slice(0, 14) || 'Convidado', k = 2;
+      const base = nome;
+      while (T.names.some(x => x.toLowerCase() === nome.toLowerCase())) nome = `${base.slice(0, 12)} ${k++}`;
+      T.names.push(nome); T.pts.push(0); T.on.push(true); T.keys.push(key);
+      i = T.names.length - 1;
+      if (T.started) fx('pop', `${nome} entrou!`, '#21B1FF');
+    } else {
+      for (const [c, x] of NET.conns) if (x === i && c !== conn){ NET.conns.delete(c); try { c.close(); } catch (e) {} }
+      T.on[i] = true;
+    }
+    NET.conns.set(conn, i);
     SFX.join(); keepAwake();
-    if (!S) newMatch();
-    else if (S.phase === 'end') showEnd();
-    else { hideOverlay(); render(); }
-    sync();
-  } else if (m.t === 'act' && m.a) act(1, m.a);
+    update();
+  } else if (m.t === 'act' && NET.conns.has(conn)) act(NET.conns.get(conn), m.a, m.x);
+}
+function saiu(conn){
+  if (!NET || !NET.conns.has(conn)) return;
+  const i = NET.conns.get(conn);
+  NET.conns.delete(conn); NET.last.delete(conn);
+  if ([...NET.conns.values()].includes(i)) return;            // já voltou por outra conexão
+  T.on[i] = false;
+  if (T.started && T.j === i) T.j = proxJuiz(i);
+  if (T.started) fx('pop', `${T.names[i]} saiu`, '#ffb020');
+  update();
 }
 
+function chave(){
+  let k = '';
+  try { k = localStorage.getItem('quem-chave') || ''; } catch (e) {}
+  if (!k){ k = Math.random().toString(36).slice(2) + Date.now().toString(36); try { localStorage.setItem('quem-chave', k); } catch (e) {} }
+  return k;
+}
 async function joinRoom(code, name){
   overlay(`<div class="panel">${LOGO}<div class="big-turn">Entrando na sala ${esc(code)}…</div><button class="btn leave">Cancelar</button></div>`, 'net');
   $('#overlay .leave').onclick = () => leave(false);
   try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Confira a internet.'); }
-  MODE = 'online'; ME = 1;
+  MODE = 'online';
   try { localStorage.setItem('sobra-nome', name); } catch (e) {}
   const peer = new Peer(undefined, peerOpts());
-  NET = {role: 'guest', peer, conn: null, code, name, last: 0, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
+  NET = {role: 'guest', peer, conn: null, code, name, key: chave(), last: 0, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
   // etapa 1: falar com o servidor de apresentação
   NET.t1 = setTimeout(() => { if (!peer.open) netError('O servidor de conexão não respondeu. Confira a internet deste celular e tente de novo.', true); }, 12000);
   peer.on('open', () => { clearTimeout(NET.t1); connectToHost(); });
   peer.on('error', err => netError(err.type === 'peer-unavailable'
-    ? 'Sala não encontrada. Confira o código, ou peça para a outra pessoa criar uma sala nova.' : netMsg(err)));
+    ? 'Sala não encontrada. Confira o código, ou peça para quem criou a sala abrir o jogo de novo.' : netMsg(err)));
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
 }
 function connectToHost(){
   if (!NET || NET.role !== 'guest' || NET.peer.destroyed) return;
   if (NET.peer.disconnected) NET.peer.reconnect();
   const conn = NET.peer.connect(PREFIXO + NET.code, {reliable: true, serialization: 'json'});
-  // etapa 2: ligar os dois celulares
+  // etapa 2: ligar os celulares
   const falhaLigacao = () => {
     if (NET.conn !== conn || NET.gotState) return;
     clearTimeout(NET.t2); NET.conn = null; try { conn.close(); } catch (e) {}
-    netError('Os dois celulares se encontraram, mas não conseguiram se ligar. Muitos roteadores bloqueiam a ligação entre aparelhos do mesmo Wi-Fi. Tentem com um dos celulares nos dados móveis.', true);
+    netError('Os celulares se encontraram, mas não conseguiram se ligar. Muitos roteadores bloqueiam a ligação entre aparelhos do mesmo Wi-Fi. Tente com este celular nos dados móveis.', true);
   };
   clearTimeout(NET.t2); NET.gotState = false;
   NET.t2 = setTimeout(() => { if (!conn.open) falhaLigacao(); }, 15000);
   conn.on('iceStateChanged', st => { if (st === 'failed') falhaLigacao(); });
   NET.conn = conn;
   conn.on('open', () => {
-    clearTimeout(NET.t2); NET.last = Date.now(); conn.send({t: 'hello', name: NET.name});
+    clearTimeout(NET.t2); NET.last = Date.now(); conn.send({t: 'hello', name: NET.name, key: NET.key});
     // etapa 3: a sala precisa responder com o jogo
     NET.t3 = setTimeout(() => { if (NET.conn === conn && !NET.gotState) netError('Os celulares se ligaram, mas a sala não respondeu. Confira se quem criou a sala está com o jogo aberto na tela.', true); }, 8000);
   });
   conn.on('data', m => {
     NET.last = Date.now();
     if (m && m.t === 'state') applyState(m);
-    else if (m && m.t === 'full') netError('Essa sala já tem dois jogadores.');
+    else if (m && m.t === 'full') netError(`Essa sala já tem ${MAX} pessoas.`);
+    else if (m && m.t === 'bye'){
+      OV = 'bye';
+      overlay(`<div class="panel">${LOGO}<div class="big-turn">A sala foi fechada</div>
+        ${V && V.started ? placar() : ''}<button class="btn primary leave">Voltar ao início</button></div>`, 'bye');
+      $('#overlay .leave').onclick = () => leave(false);
+    }
   });
   conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
 }
 function onDrop(){
-  if (!NET) return;
-  if (NET.role === 'guest'){
-    overlay(`<div class="panel">${LOGO}<div class="big-turn">A conexão caiu</div>
-      <div class="muted">Confira a internet dos dois celulares. A partida continua de onde parou.</div>
-      <button class="btn primary retry">Reconectar</button><button class="btn leave">Sair da sala</button></div>`, 'net');
-    $('#overlay .retry').onclick = () => { overlay(`<div class="panel">${LOGO}<div class="big-turn">Reconectando…</div></div>`, 'net'); connectToHost(); };
-    $('#overlay .leave').onclick = () => leave(false);
-  } else if (S){
-    showLobby(`${nm(1)} saiu da partida. Quando abrir o link de novo, o jogo continua de onde parou.`);
-  }
+  if (!NET || NET.role !== 'guest' || OV === 'bye') return;
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">A conexão caiu</div>
+    <div class="muted">Confira a internet deste celular, e se ${V ? esc(V.names[0]) : 'quem criou a sala'} ainda está com o jogo aberto. Seus pontos continuam guardados.</div>
+    <button class="btn primary retry">Reconectar</button><button class="btn leave">Sair da sala</button></div>`, 'net');
+  $('#overlay .retry').onclick = () => { overlay(`<div class="panel">${LOGO}<div class="big-turn">Reconectando…</div></div>`, 'net'); connectToHost(); };
+  $('#overlay .leave').onclick = () => leave(false);
 }
 function netMsg(err){
   if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type))
-    return 'Sem conexão com o servidor. O modo 2 celulares precisa de internet para conectar.';
-  if (err.type === 'browser-incompatible') return 'Este navegador não suporta o modo 2 celulares.';
+    return 'Sem conexão com o servidor. A sala online precisa de internet.';
+  if (err.type === 'browser-incompatible') return 'Este navegador não suporta a sala online.';
   return 'Algo deu errado na conexão (' + err.type + ').';
 }
 function netError(msg, retry){
@@ -736,40 +663,81 @@ function netError(msg, retry){
   $('#overlay .leave').onclick = () => leave(false);
 }
 function leave(toMenu){
-  try { NET && NET.peer && NET.peer.destroy(); } catch (e) {}
-  const ps = PARAMS.get('ps') ? '?ps=' + PARAMS.get('ps') : '';
-  location.href = (toMenu && !online() ? './' : location.pathname) + ps;
+  if (NET && NET.role === 'host') for (const c of NET.conns.keys()) { try { c.send({t: 'bye'}); } catch (e) {} }
+  OV = 'bye';
+  setTimeout(() => {
+    try { NET && NET.peer && NET.peer.destroy(); } catch (e) {}
+    const ps = PARAMS.get('ps') ? '?ps=' + PARAMS.get('ps') : '';
+    location.href = (toMenu ? './' : location.pathname) + ps;
+  }, NET && NET.role === 'host' ? 300 : 0);
 }
-function showLobby(aviso){
+
+// Lista de quem já está na sala
+function listaSala(){
+  return V.names.map((n, i) => `<span class="${V.on[i] ? '' : 'off'}">${i === 0 ? '👑 ' : ''}${esc(n)}${i === ME ? ' (você)' : ''}${V.on[i] ? '' : ' 📴'}</span>`).join('');
+}
+function showLobby(){
   const url = inviteUrl(NET.code);
   const q = qrcode(0, 'M'); q.addData(url); q.make();
   const zap = 'https://wa.me/?text=' + encodeURIComponent('Bora jogar Quem é você? Entra na minha sala: ' + url);
   overlay(`<div class="panel">${LOGO}
-    <div class="muted">${aviso ? esc(aviso) : 'Peça para a outra pessoa apontar a câmera do celular para o código, ou envie o link.'}</div>
+    <div class="muted">Peça para a turma apontar a câmera do celular para o código, ou mande o link no grupo.</div>
     <div class="qr">${q.createSvgTag({cellSize: 4, margin: 2, scalable: true})}</div>
     <div class="muted">Código da sala</div>
     <div class="code" id="roomCode">${esc(NET.code)}</div>
     <div class="row"><a class="btn zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a><button class="btn copy">Copiar link</button></div>
-    <div><b>Aguardando o outro jogador</b><span class="dots"></span></div>
-    <button class="btn leave">Cancelar</button></div>`, 'lobby');
+    <div class="lbl" id="lobbyLbl"></div>
+    <div class="list" id="lobbyList"></div>
+    <button class="btn primary" id="lobbyGo"></button>
+    <button class="btn leave">${T.started ? 'Voltar ao jogo' : 'Cancelar'}</button></div>`, 'lobby');
   $('#overlay .copy').onclick = async e => {
     try { await navigator.clipboard.writeText(url); e.target.textContent = 'Link copiado!'; }
     catch (err) { prompt('Copie o link:', url); }
   };
-  $('#overlay .leave').onclick = () => leave(false);
+  $('#lobbyGo').onclick = () => { SFX.unlock(); dispatch('start'); };
+  $('#overlay .leave').onclick = () => { if (T.started){ hideOverlay(); render(); } else leave(false); };
+  refreshLobby();
+}
+function refreshLobby(){
+  if (OV !== 'lobby'){ if (!T.started) showLobby(); return; }
+  const n = conectados();
+  $('#lobbyLbl').textContent = `Na sala (${n} de até ${MAX})`;
+  $('#lobbyList').innerHTML = listaSala();
+  const go = $('#lobbyGo');
+  go.hidden = T.started;
+  go.disabled = n < MIN;
+  go.textContent = n < MIN ? `Esperando a turma… (mínimo ${MIN})` : `Começar com ${n}`;
+}
+function showWait(){
+  if (OV !== 'wait'){
+    overlay(`<div class="panel">${LOGO}<div class="big-turn">Você está na sala <b>${esc(V.code)}</b>!</div>
+      <div class="muted">Esperando ${esc(V.names[0])} começar<span class="dots"></span></div>
+      <div class="lbl" id="waitLbl"></div><div class="list" id="waitList"></div>
+      <div class="rules">${REGRAS}</div>
+      <button class="btn leave">Sair da sala</button></div>`, 'wait');
+    $('#overlay .leave').onclick = () => leave(false);
+  }
+  $('#waitLbl').textContent = `Na sala (${V.on.filter(Boolean).length})`;
+  $('#waitList').innerHTML = listaSala();
 }
 
-// Batida de coração: se o outro sumir por 8 s, a conexão é dada como caída
+// Batida de coração: quem sumir por 8 s é dado como fora da sala
 setInterval(() => {
-  if (!NET || !NET.conn || !NET.conn.open) return;
-  try { NET.conn.send({t: 'ping'}); } catch (e) {}
-  if (Date.now() - (NET.last || Date.now()) > 8000){
-    const c = NET.conn; NET.conn = null;
-    try { c.close(); } catch (e) {}
-    onDrop();
+  if (!NET) return;
+  const agora = Date.now();
+  if (NET.role === 'host'){
+    for (const conn of [...NET.conns.keys()]){
+      try { conn.open && conn.send({t: 'ping'}); } catch (e) {}
+      if (agora - (NET.last.get(conn) || agora) > 8000){ try { conn.close(); } catch (e) {} saiu(conn); }
+    }
+  } else if (NET.conn && NET.conn.open){
+    try { NET.conn.send({t: 'ping'}); } catch (e) {}
+    if (agora - (NET.last || agora) > 8000){ const c = NET.conn; NET.conn = null; try { c.close(); } catch (e) {} onDrop(); }
   }
 }, 2000);
-addEventListener('pagehide', () => { try { NET && NET.conn && NET.conn.close(); } catch (e) {} });
+addEventListener('pagehide', () => {
+  try { if (NET && NET.role === 'guest' && NET.conn) NET.conn.close(); } catch (e) {}
+});
 
 let wake = null;
 async function keepAwake(){
@@ -779,20 +747,24 @@ async function keepAwake(){
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  if (S) keepAwake();
-  if (online() && NET && NET.role === 'guest' && S && !(NET.conn && NET.conn.open)) connectToHost();
+  if (V) keepAwake();
+  if (online() && NET && NET.role === 'guest' && V && !(NET.conn && NET.conn.open)) connectToHost();
 });
+
 // ---------- Tela inicial ----------
+const REGRAS = `<b>Como jogar:</b> o <b>juiz</b> vê o personagem e responde só <b>sim</b> ou <b>não</b>; o resto da turma pergunta.<br>
+      • Quem acertar primeiro ganha 1 ponto: o juiz toca no <b>+</b> da pessoa<br>
+      • A cada personagem, o juiz passa para o próximo da lista (o juiz não pontua)<br>
+      • Travou? <b>Pular</b> · errou o ponto? <b>Desfazer</b><br>
+      • Sem tempo: jogue quanto quiser e toque em <b>Encerrar</b> para ver o placar`;
 function lerPrefs(){
   try {
     const c = JSON.parse(localStorage.getItem('quem-cats') || 'null');
     if (Array.isArray(c) && c.length) G.cats = c.filter(k => CATS[k]);
-    const t = +localStorage.getItem('quem-tempo');
-    if (TEMPOS.includes(t)) G.tempo = t;
   } catch (e) {}
   if (!G.cats.length) G.cats = Object.keys(CATS);
 }
-function salvarPrefs(){ try { localStorage.setItem('quem-cats', JSON.stringify(G.cats)); localStorage.setItem('quem-tempo', G.tempo); } catch (e) {} }
+function salvarPrefs(){ try { localStorage.setItem('quem-cats', JSON.stringify(G.cats)); } catch (e) {} }
 
 function start(){
   lerPrefs();
@@ -802,11 +774,6 @@ function start(){
   const som = `<div class="themes" role="radiogroup" aria-label="Som">
       <button data-sound-pick="on" role="radio">🔊 Som ligado</button>
       <button data-sound-pick="off" role="radio">🔇 Sem som</button></div>`;
-  const regras = `<div class="rules">
-      <b>Como jogar:</b> quem adivinha não vê o personagem. O outro vê e responde só <b>sim</b> ou <b>não</b>.<br>
-      • Acertou? Quem vê o personagem aperta <b>✅ Acertou</b> e já vem o próximo<br>
-      • Travou? <b>Passar</b> (até ${PASSES} por vez)<br>
-      • ${RODADAS} vezes para cada um · vence quem acertar mais</div>`;
   if (salaConvite){
     overlay(`<div class="panel">${LOGO}
       <div class="big-turn">Convite para a sala <b>${esc(salaConvite)}</b></div>
@@ -814,88 +781,74 @@ function start(){
       <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
       <button class="btn primary" id="joinBtn">Entrar na sala</button>
       <a class="btn" href="./">Ver todos os jogos</a>
-      ${regras}</div>`, 'start');
+      <div class="rules">${REGRAS}</div></div>`, 'join');
     $('#joinBtn').onclick = () => { SFX.unlock(); joinRoom(salaConvite, $('#myName').value.trim() || 'Convidado'); };
   } else {
     overlay(`<div class="panel"><a class="backlink" href="./">← Todos os jogos</a>${LOGO}
-      <div class="muted">Descubra quem você é, contra o relógio</div>
+      <div class="muted">Um juiz vê o personagem, a turma pergunta · de ${MIN} a ${MAX} pessoas</div>
       ${som}
       <div class="lbl">Categorias</div>
       <div class="chips" id="cats">${Object.entries(CATS).map(([k, c]) => `<button data-cat="${k}">${c.ico} ${c.nome}</button>`).join('')}</div>
-      <div class="lbl" id="tempoLbl">Tempo por vez</div>
-      <div class="themes" id="tempos">${TEMPOS.map(t => `<button data-tempo="${t}">${t} s</button>`).join('')}</div>
-      <div class="lbl">Como jogar</div>
-      <div class="themes" role="tablist" aria-label="Modo">
-        <button data-mode-pick="mesa" role="tab">📱 1 celular</button>
-        <button data-mode-pick="online" role="tab">📲 2 celulares</button>
-        <button data-mode-pick="turma" role="tab">👥 Turma</button>
+      <div class="lbl">Onde vão jogar</div>
+      <div class="themes" role="tablist" aria-label="Onde vão jogar">
+        <button data-mode-pick="local" role="tab">📱 Neste celular</button>
+        <button data-mode-pick="online" role="tab">🌐 Sala online</button>
       </div>
-      <div class="stack" id="modeTurma" hidden>
-        <div class="muted">Um celular só · o <b>juiz</b> vê o personagem e responde sim ou não; a turma toda pergunta. O juiz muda a cada personagem, na ordem dos nomes. Quem acertar primeiro ganha ponto no <b>+</b>. Sem tempo. De 3 a 12 pessoas (em dupla, use o modo de 1 celular).</div>
+      <div class="stack" id="modeLocal">
+        <div class="muted">Todo mundo junto, um celular só, que passa para o juiz da vez · funciona sem internet</div>
         <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
         <div class="names" id="tNames"></div>
         <button class="btn primary" id="tStart">Começar</button>
       </div>
-      <div class="stack" id="modeMesa">
-        <div class="muted">O celular fica com quem responde · funciona sem internet</div>
-        <div class="row"><input id="n1" maxlength="14" placeholder="Jogador 1"><input id="n2" maxlength="14" placeholder="Jogador 2"></div>
-        <button class="btn primary" id="startBtn">Começar</button>
-      </div>
       <div class="stack" id="modeOnline" hidden>
-        <div class="muted">Cada um no seu celular · precisa de internet só para conectar</div>
+        <div class="muted">Cada um no seu celular · ideal para jogar numa chamada de vídeo · precisa de internet</div>
         <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
         <button class="btn primary" id="createBtn">Criar sala</button>
-        <div class="or">ou entre com um código (vale o tempo e as categorias de quem criou)</div>
+        <div class="or">ou entre na sala de alguém (vale as categorias de quem criou)</div>
         <div class="row"><input id="codeIn" maxlength="5" placeholder="Código" autocapitalize="characters" autocomplete="off"><button class="btn" id="enterBtn">Entrar</button></div>
       </div>
-      ${regras}</div>`, 'start');
-    const paintCfg = () => {
-      document.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', G.cats.includes(b.dataset.cat)));
-      document.querySelectorAll('[data-tempo]').forEach(b => b.classList.toggle('on', +b.dataset.tempo === G.tempo));
-    };
+      <div class="rules">${REGRAS}</div></div>`, 'start');
+    const paintCfg = () => document.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', G.cats.includes(b.dataset.cat)));
     document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
       const k = b.dataset.cat;
       if (G.cats.includes(k)){ if (G.cats.length > 1) G.cats = G.cats.filter(x => x !== k); }   // pelo menos uma
       else G.cats.push(k);
       salvarPrefs(); paintCfg();
     });
-    document.querySelectorAll('[data-tempo]').forEach(b => b.onclick = () => { G.tempo = +b.dataset.tempo; salvarPrefs(); paintCfg(); });
     paintCfg();
     const pickMode = m => {
-      $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online'; $('#modeTurma').hidden = m !== 'turma';
+      $('#modeLocal').hidden = m !== 'local'; $('#modeOnline').hidden = m !== 'online';
       document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('on', b.dataset.modePick === m));
-      $('.rules').hidden = m === 'turma';
-      $('#tempoLbl').hidden = $('#tempos').hidden = m === 'turma';
-      try { if (m === 'turma') localStorage.setItem('quem-modo', 'turma'); else { localStorage.removeItem('quem-modo'); localStorage.setItem('sobra-modo', m); } } catch (e) {}
+      try { localStorage.setItem('quem-onde', m); } catch (e) {}
     };
-    let modo = 'mesa'; try { modo = localStorage.getItem('quem-modo') === 'turma' ? 'turma' : localStorage.getItem('sobra-modo') === 'online' ? 'online' : 'mesa'; } catch (e) {}
-    // nomes da turma (lembrados para a próxima vez)
+    let modo = 'local'; try { if (localStorage.getItem('quem-onde') === 'online') modo = 'online'; } catch (e) {}
+    // nomes da turma (lembrados para a próxima vez; os mesmos do VALENDO!)
     let turma = [];
-    try { turma = JSON.parse(localStorage.getItem('quem-turma') || '[]').filter(x => typeof x === 'string').slice(0, 12); } catch (e) {}
+    try { turma = JSON.parse(localStorage.getItem('quem-turma') || '[]').filter(x => typeof x === 'string').slice(0, MAX); } catch (e) {}
     const paintTurma = () => {
       $('#tNames').innerHTML = turma.map((n, i) => `<button data-del="${i}" aria-label="Tirar ${esc(n)}">${esc(n)}</button>`).join('')
-        || '<span class="muted">Adicione pelo menos 2 pessoas</span>';
-      $('#tStart').disabled = turma.length < 3;
-      $('#tStart').textContent = turma.length >= 3 ? `Começar com ${turma.length}` : `Faltam ${3 - turma.length} nome${3 - turma.length > 1 ? 's' : ''} (mínimo 3)`;
+        || `<span class="muted">Adicione pelo menos ${MIN} pessoas</span>`;
+      const falta = MIN - turma.length;
+      $('#tStart').disabled = falta > 0;
+      $('#tStart').textContent = falta > 0 ? `Faltam ${falta} nome${falta > 1 ? 's' : ''} (mínimo ${MIN})` : `Começar com ${turma.length}`;
       try { localStorage.setItem('quem-turma', JSON.stringify(turma)); } catch (e) {}
     };
     const addTurma = () => {
       const n = $('#tName').value.trim().slice(0, 14);
-      if (n && turma.length < 12 && !turma.some(x => x.toLowerCase() === n.toLowerCase())) turma.push(n);
+      if (n && turma.length < MAX && !turma.some(x => x.toLowerCase() === n.toLowerCase())) turma.push(n);
       $('#tName').value = ''; $('#tName').focus(); paintTurma();
     };
     $('#tAdd').onclick = addTurma;
     $('#tName').onkeydown = e => { if (e.key === 'Enter') addTurma(); };
     $('#tNames').onclick = e => { const b = e.target.closest('[data-del]'); if (b){ turma.splice(+b.dataset.del, 1); paintTurma(); } };
-    $('#tStart').onclick = () => { if (turma.length >= 3){ SFX.unlock(); turmaStart(turma.slice()); } };
+    $('#tStart').onclick = () => {
+      if (turma.length < MIN) return;
+      SFX.unlock(); MODE = 'local'; ME = 0;
+      novaPartida(turma.slice()); hideOverlay(); keepAwake(); update();
+    };
     paintTurma();
     document.querySelectorAll('[data-mode-pick]').forEach(b => b.onclick = () => pickMode(b.dataset.modePick));
     pickMode(modo);
-    $('#startBtn').onclick = () => {
-      SFX.unlock(); MODE = 'mesa';
-      G.names = [$('#n1').value.trim() || 'Jogador 1', $('#n2').value.trim() || 'Jogador 2'];
-      G.starter = 0; newMatch();
-    };
     const meuNome = () => { const n = $('#myName').value.trim() || 'Jogador'; try { localStorage.setItem('sobra-nome', n); } catch (e) {} return n; };
     $('#createBtn').onclick = () => { SFX.unlock(); createRoom(meuNome()); };
     $('#codeIn').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
