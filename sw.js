@@ -1,6 +1,6 @@
 // Service worker do SOBRA: guarda o jogo no celular para funcionar sem internet.
 // Ao publicar uma versão nova, mude o número em VERSAO para os celulares baixarem a atualização.
-const VERSAO = 'sobra-v18';
+const VERSAO = 'sobra-v19';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -19,7 +19,8 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  // cache: 'reload' busca direto do servidor, sem pegar cópia antiga guardada pelo navegador
+  e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS.map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -30,20 +31,27 @@ self.addEventListener('activate', e => {
   );
 });
 
-// Responde com o que está guardado e, em segundo plano, busca a versão mais nova.
+// Páginas: com internet, sempre a versão mais nova; sem internet, a guardada.
+// Demais arquivos (ícones, bibliotecas): o guardado na hora e a atualização em segundo plano.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
     caches.open(VERSAO).then(async cache => {
-      // ignoreSearch: o link de convite (?sala=...) abre o mesmo index.html guardado
+      // ignoreSearch: o link de convite (?sala=...) abre a mesma página guardada
       const guardado = await cache.match(req, {ignoreSearch: true}) ||
                        (req.mode === 'navigate' ? await cache.match('./index.html') : undefined);
-      const rede = fetch(req).then(res => {
+      const rede = fetch(req, req.mode === 'navigate' ? {cache: 'no-cache'} : undefined).then(res => {
         if (res.ok) cache.put(req, res.clone());
         return res;
-      }).catch(() => guardado);
-      return guardado || rede;
+      });
+      if (req.mode === 'navigate'){
+        // espera a rede por até 4 s; se não vier (sem sinal, sinal fraco), abre a guardada
+        const limite = new Promise(ok => setTimeout(() => ok(null), 4000));
+        const r = await Promise.race([rede.catch(() => null), limite]);
+        return r || guardado || rede;
+      }
+      return guardado || rede.catch(() => guardado);
     })
   );
 });
