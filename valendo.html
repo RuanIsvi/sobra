@@ -478,9 +478,9 @@ const novoCodigo = () => Array.from({length: 5}, () => ALFABETO[Math.floor(Math.
 const PARAMS = new URLSearchParams(location.search);
 function peerOpts(){
   const ps = PARAMS.get('ps');                       // só para testes com servidor local: ?ps=host:porta
-  if (!ps) return {debug: 0};
+  if (!ps) return {debug: 0, config: {iceServers: ICE}};
   const [host, port] = ps.split(':');
-  return {host, port: +port, path: '/', secure: false, debug: 0};
+  return {host, port: +port, path: '/', secure: false, debug: 0, config: {iceServers: ICE}};
 }
 function inviteUrl(code){
   const u = new URL(location.pathname, location.origin);
@@ -495,7 +495,24 @@ function loadScript(src){
     document.head.appendChild(s);
   });
 }
-async function loadNet(){ await loadScript('vendor/peerjs.min.js'); await loadScript('vendor/qrcode.js'); }
+// Servidores que ajudam os celulares a se ligarem através de redes diferentes.
+// STUN: descobre o endereço de cada celular. TURN: retransmite os dados quando a ligação direta é bloqueada
+// (comum em dados móveis). O TURN gratuito do PeerJS é o reserva; o próprio (Metered) entra quando configurado.
+const TURN_CREDENCIAIS = '';   // ex.: 'https://NOMEDOAPP.metered.live/api/v1/turn/credentials?apiKey=CHAVE'
+let ICE = [
+  {urls: 'stun:stun.l.google.com:19302'},
+  {urls: 'stun:stun.cloudflare.com:3478'},
+  {urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp'}
+];
+async function loadIce(){
+  if (!TURN_CREDENCIAIS) return;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
+    const extra = await (await fetch(TURN_CREDENCIAIS, {signal: ctl.signal})).json();
+    if (Array.isArray(extra) && extra.length) ICE = [...extra, ...ICE];
+  } catch (e) {}
+}
+async function loadNet(){ await loadScript('vendor/peerjs.min.js'); await loadScript('vendor/qrcode.js'); await loadIce(); }
 
 function sync(){
   if (!NET || NET.role !== 'host') return;
@@ -504,6 +521,7 @@ function sync(){
     NET.conn.send({t: 'state', s: S, el: S.phase === 'running' ? elapsed() : 0, g: {names: G.names}, ev});
 }
 function applyState(m){
+  if (NET){ NET.gotState = true; clearTimeout(NET.t3); }
   G.names = m.g.names;
   const wasNew = !S, prev = S;
   S = m.s;
@@ -563,7 +581,9 @@ async function joinRoom(code, name){
   try { localStorage.setItem('sobra-nome', name); } catch (e) {}
   const peer = new Peer(undefined, peerOpts());
   NET = {role: 'guest', peer, conn: null, code, name, last: 0, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
-  peer.on('open', () => connectToHost());
+  // etapa 1: falar com o servidor de apresentação
+  NET.t1 = setTimeout(() => { if (!peer.open) netError('O servidor de conexão não respondeu. Confira a internet deste celular e tente de novo.', true); }, 12000);
+  peer.on('open', () => { clearTimeout(NET.t1); connectToHost(); });
   peer.on('error', err => netError(err.type === 'peer-unavailable'
     ? 'Sala não encontrada. Confira o código, ou peça para a outra pessoa criar uma sala nova.' : netMsg(err)));
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
@@ -572,8 +592,21 @@ function connectToHost(){
   if (!NET || NET.role !== 'guest' || NET.peer.destroyed) return;
   if (NET.peer.disconnected) NET.peer.reconnect();
   const conn = NET.peer.connect(PREFIXO + NET.code, {reliable: true, serialization: 'json'});
+  // etapa 2: ligar os dois celulares
+  const falhaLigacao = () => {
+    if (NET.conn !== conn || NET.gotState) return;
+    clearTimeout(NET.t2); NET.conn = null; try { conn.close(); } catch (e) {}
+    netError('Os dois celulares se encontraram, mas não conseguiram se ligar. Isso costuma acontecer quando cada um está numa rede diferente (por exemplo, um nos dados móveis). Tentem os dois no mesmo Wi-Fi, ou um roteando a internet para o outro.', true);
+  };
+  clearTimeout(NET.t2); NET.gotState = false;
+  NET.t2 = setTimeout(() => { if (!conn.open) falhaLigacao(); }, 15000);
+  conn.on('iceStateChanged', st => { if (st === 'failed') falhaLigacao(); });
   NET.conn = conn;
-  conn.on('open', () => { NET.last = Date.now(); conn.send({t: 'hello', name: NET.name}); });
+  conn.on('open', () => {
+    clearTimeout(NET.t2); NET.last = Date.now(); conn.send({t: 'hello', name: NET.name});
+    // etapa 3: a sala precisa responder com o jogo
+    NET.t3 = setTimeout(() => { if (NET.conn === conn && !NET.gotState) netError('Os celulares se ligaram, mas a sala não respondeu. Confira se quem criou a sala está com o jogo aberto na tela.', true); }, 8000);
+  });
   conn.on('data', m => {
     NET.last = Date.now();
     if (m && m.t === 'state') applyState(m);
@@ -599,9 +632,12 @@ function netMsg(err){
   if (err.type === 'browser-incompatible') return 'Este navegador não suporta o modo 2 celulares.';
   return 'Algo deu errado na conexão (' + err.type + ').';
 }
-function netError(msg){
+function netError(msg, retry){
   overlay(`<div class="panel">${LOGO}<div class="big-turn">Ops</div><div class="muted">${esc(msg)}</div>
-    <button class="btn primary leave">Voltar ao início</button></div>`, 'net');
+    ${retry ? '<button class="btn primary again-net">Tentar de novo</button>' : ''}
+    <button class="btn ${retry ? '' : 'primary'} leave">Voltar ao início</button></div>`, 'net');
+  const again = $('#overlay .again-net');
+  if (again) again.onclick = () => location.reload();
   $('#overlay .leave').onclick = () => leave(false);
 }
 function leave(toMenu){
