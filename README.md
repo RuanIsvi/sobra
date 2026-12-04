@@ -30,4 +30,4 @@ Assim os celulares que já instalaram baixam a versão nova.
 
 ## Modo Turma (Quem é você? e VALENDO!)
 
-Um celular só para 2 a 12 pessoas, sem pontuação automática: cada nome tem um botão **+** e quem acertar primeiro ganha o ponto. No **Quem é você?**, quem segura o celular vê o personagem e a turma pergunta; no **VALENDO!**, a letra e o tema aparecem para todos, com 30 s por rodada. Os nomes cadastrados valem para os dois jogos.
+Um celular só, sem pontuação automática (3 a 12 pessoas no **Quem é você?**, 2 a 12 no **VALENDO!**): cada nome tem um botão **+** e quem acertar primeiro ganha o ponto. No **Quem é você?**, quem segura o celular vê o personagem e a turma pergunta; no **VALENDO!**, a letra e o tema aparecem para todos, com 30 s por rodada. Os nomes cadastrados valem para os dois jogos.

@@ -831,7 +831,7 @@ function start(){
         <button data-mode-pick="turma" role="tab">👥 Turma</button>
       </div>
       <div class="stack" id="modeTurma" hidden>
-        <div class="muted">Um celular só · o <b>juiz</b> vê o personagem e responde sim ou não; a turma toda pergunta. O juiz muda a cada personagem, na ordem dos nomes. Quem acertar primeiro ganha ponto no <b>+</b>. Sem tempo.</div>
+        <div class="muted">Um celular só · o <b>juiz</b> vê o personagem e responde sim ou não; a turma toda pergunta. O juiz muda a cada personagem, na ordem dos nomes. Quem acertar primeiro ganha ponto no <b>+</b>. Sem tempo. De 3 a 12 pessoas (em dupla, use o modo de 1 celular).</div>
         <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
         <div class="names" id="tNames"></div>
         <button class="btn primary" id="tStart">Começar</button>
@@ -875,8 +875,8 @@ function start(){
     const paintTurma = () => {
       $('#tNames').innerHTML = turma.map((n, i) => `<button data-del="${i}" aria-label="Tirar ${esc(n)}">${esc(n)}</button>`).join('')
         || '<span class="muted">Adicione pelo menos 2 pessoas</span>';
-      $('#tStart').disabled = turma.length < 2;
-      $('#tStart').textContent = turma.length >= 2 ? `Começar com ${turma.length}` : 'Começar';
+      $('#tStart').disabled = turma.length < 3;
+      $('#tStart').textContent = turma.length >= 3 ? `Começar com ${turma.length}` : `Faltam ${3 - turma.length} nome${3 - turma.length > 1 ? 's' : ''} (mínimo 3)`;
       try { localStorage.setItem('quem-turma', JSON.stringify(turma)); } catch (e) {}
     };
     const addTurma = () => {
@@ -887,7 +887,7 @@ function start(){
     $('#tAdd').onclick = addTurma;
     $('#tName').onkeydown = e => { if (e.key === 'Enter') addTurma(); };
     $('#tNames').onclick = e => { const b = e.target.closest('[data-del]'); if (b){ turma.splice(+b.dataset.del, 1); paintTurma(); } };
-    $('#tStart').onclick = () => { if (turma.length >= 2){ SFX.unlock(); turmaStart(turma.slice()); } };
+    $('#tStart').onclick = () => { if (turma.length >= 3){ SFX.unlock(); turmaStart(turma.slice()); } };
     paintTurma();
     document.querySelectorAll('[data-mode-pick]').forEach(b => b.onclick = () => pickMode(b.dataset.modePick));
     pickMode(modo);
