@@ -13,6 +13,7 @@ e da carta TROCA. Os naipes são as bandeiras Arco-íris, Bissexual, Pansexual e
 - **1 celular:** deite o aparelho na mesa entre os dois jogadores e toque em **Começar**. Funciona sem internet.
 - **Online (2, 3 ou 4 pessoas):** um escolhe quantas pessoas vão jogar, toca em **Criar sala** e mostra o QR code (ou manda o link pelo WhatsApp); os outros apontam a câmera e entram. A partida começa quando a sala enche (ou antes, com o botão **Começar**). Precisa de internet só para conectar; quem cria a sala é o "juiz" da partida.
 - **Regras com 3 ou 4:** o jogo começa no sentido horário; Inverter muda o sentido; CANCELADE! pula o próximo; TROCA faz todo mundo passar a mão para o próximo no sentido do jogo; quem chega a 20 cartas sai da rodada. Se alguém cair, a partida pausa até a pessoa voltar (o anfitrião pode seguir sem ela).
+- **Reações (online):** o botão 😀 na lateral da mesa abre 12 emojis; a reação sobe da mão (ou da ficha) de quem mandou, no celular de todo mundo, com o nome junto.
 Para instalar: no Android, menu do Chrome → *Instalar app*; no iPhone, Safari → *Compartilhar* → *Adicionar à Tela de Início*.
 
 ## Arquivos

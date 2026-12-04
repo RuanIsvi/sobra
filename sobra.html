@@ -181,6 +181,25 @@ a.btn.zap{background:#25D366;border-color:#25D366;color:#06301a}
 /* tela maior que o celular: rola desde o topo em vez de cortar o logo */
 .overlay{overflow-y:auto;align-items:flex-start}
 .overlay > *{margin:auto}
+/* reações (só online): botão na lateral, bandeja de emojis e balões que sobem de quem reagiu */
+.react-btn{position:fixed;z-index:70;right:max(8px,calc((100vw - 560px) / 2 + 8px));top:50%;transform:translateY(-50%);
+  width:46px;height:46px;border-radius:50%;font-size:24px;line-height:1;padding:0;background:var(--panel);border:1px solid var(--line);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 var(--hi,rgba(255,255,255,.2)),0 6px 18px rgba(0,0,0,.3)}
+.react-btn.on{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,33,140,.35)}
+.react-tray{position:fixed;z-index:71;right:calc(max(8px,calc((100vw - 560px) / 2 + 8px)) + 54px);top:50%;transform:translateY(-50%);
+  display:grid;grid-template-columns:repeat(4,44px);gap:4px;padding:6px;border-radius:18px;background:var(--solid,var(--panel));
+  border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.react-tray button{width:44px;height:44px;font-size:26px;line-height:1;padding:0;background:transparent;border-radius:12px}
+.react-tray button:active{background:rgba(255,33,140,.18);transform:scale(.9)}
+.bubble{position:fixed;left:0;top:0;z-index:96;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:2px;
+  animation:bubble 2.4s ease-out forwards;will-change:transform,opacity}
+.bubble b{font-size:46px;line-height:1;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45))}
+.bubble span{font-size:12px;font-weight:800;background:var(--solid,var(--panel));border:1px solid var(--line);padding:1px 8px;border-radius:999px;
+  max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes bubble{0%{opacity:0;transform:translate(var(--x),var(--y)) scale(.3)}12%{opacity:1;transform:translate(var(--x),var(--y)) scale(1.15)}
+  22%{transform:translate(var(--x),var(--y)) scale(1)}75%{opacity:1}100%{opacity:0;transform:translate(var(--x),calc(var(--y) - 90px)) scale(1)}}
+@media (prefers-reduced-motion:reduce){.bubble{animation:bubbleFade 2.4s linear forwards;transform:translate(var(--x),var(--y))}
+  @keyframes bubbleFade{0%,80%{opacity:1}100%{opacity:0}}}
 </style>
 <link rel="stylesheet" href="glass.css">
 </head>
@@ -213,6 +232,8 @@ a.btn.zap{background:#25D366;border-color:#25D366;color:#06301a}
     <div class="suits" id="suitPick"></div>
   </div>
 </div>
+<button class="react-btn" id="reactBtn" aria-label="Mandar reação" aria-expanded="false" hidden>😀</button>
+<div class="react-tray" id="reactTray" role="menu" aria-label="Reações" hidden></div>
 <div id="pop"><span></span></div>
 <div id="flash"></div>
 <div id="fx"></div>
@@ -529,8 +550,8 @@ function requestPlay(p, id){
 }
 
 // ---------- Telas ----------
-function overlay(html, kind){ $('#overlay').innerHTML = html; $('#overlay').classList.add('on'); OV = kind; }
-function hideOverlay(){ $('#overlay').classList.remove('on'); OV = null; }
+function overlay(html, kind){ $('#overlay').innerHTML = html; $('#overlay').classList.add('on'); OV = kind; reactUI(); }
+function hideOverlay(){ $('#overlay').classList.remove('on'); OV = null; reactUI(); }
 const LOGO = `<div class="logo"><img src="icons/icon.svg" alt="">SOBRA</div>`;
 
 function showRoundEnd(){
@@ -616,7 +637,8 @@ const SFX = (() => {
     sobra(){ [523, 659, 784, 1047].forEach((f, i) => tone(f, .16, 'square', .11, i * .09)); vib([60, 40, 60]); },
     denuncia(){ tone(110, .38, 'sawtooth', .2); tone(98, .38, 'square', .1, .05); vib(250); },
     win(){ [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .22, 'triangle', .18, i * .12)); },
-    join(){ [392, 523, 659].forEach((f, i) => tone(f, .18, 'triangle', .18, i * .1)); vib(80); }
+    join(){ [392, 523, 659].forEach((f, i) => tone(f, .18, 'triangle', .18, i * .1)); vib(80); },
+    react(){ tone(740, .07, 'sine', .12); tone(1110, .1, 'sine', .1, .06); }                   // chegou uma reação
   };
 })();
 
@@ -767,6 +789,7 @@ function render(){
   if (!R) return;
   $('#app').classList.toggle('online', online());
   $('#app').classList.toggle('multi', chips());
+  reactUI();
   if (chips()){ renderSide(ME); renderChips(); }
   else {
     if (!$('#side1 .side-head')) buildSide(1);
@@ -1073,6 +1096,14 @@ function onHostData(conn, m){
     }
     return;
   }
+  if (m.t === 'react'){
+    // só quem tem lugar na mesa; no máximo uma reação a cada 0,5 s por pessoa
+    if (!g || g.seat == null || !R || !(m.e in REACOES) || Date.now() - (g.lastReact || 0) < 500) return;
+    g.lastReact = Date.now();
+    showReact(g.seat, m.e);
+    relayReact(g.seat, m.e);
+    return;
+  }
   if (m.t === 'act' && m.a && g && g.seat != null && R && !faltando().length) act(g.seat, m.a);
 }
 
@@ -1158,6 +1189,7 @@ function connectToHost(){
     if (!m) return;
     if (m.t === 'state') applyState(m);
     else if (m.t === 'lobby') showGuestLobby(m);
+    else if (m.t === 'react' && R && m.p !== ME && Number.isInteger(m.p) && m.e in REACOES) showReact(m.p, m.e);
     else if (m.t === 'full'){ NET.conn = null; netError(m.motivo === 'andamento' ? 'Essa partida já começou.' : 'Essa sala já está cheia.'); }
   });
   conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
@@ -1269,6 +1301,64 @@ document.addEventListener('visibilitychange', () => {
   keepAwake();
   if (NET && NET.role === 'guest' && R && !(NET.conn && NET.conn.open)) connectToHost();
 });
+
+// ---------- Reações (só online) ----------
+// Vão pela rede só como número da lista (nada de texto livre); o juiz repassa para os outros.
+const REACOES = ['😂', '😱', '😭', '😡', '🔥', '👏', '💅', '😈', '🙏', '🤡', '🫦', '🏳️‍🌈'];
+let reactAt = 0;
+function reactOK(){ return online() && !!R && !OV; }
+function reactUI(){
+  const ok = reactOK();
+  $('#reactBtn').hidden = !ok;
+  if (!ok) closeTray();
+}
+function closeTray(){ $('#reactTray').hidden = true; $('#reactBtn').classList.remove('on'); $('#reactBtn').setAttribute('aria-expanded', 'false'); }
+$('#reactTray').innerHTML = REACOES.map((e, i) => `<button role="menuitem" data-e="${i}" aria-label="Reagir com ${e}">${e}</button>`).join('');
+$('#reactBtn').onclick = e => {
+  e.stopPropagation();
+  const abrir = $('#reactTray').hidden;
+  $('#reactTray').hidden = !abrir;
+  $('#reactBtn').classList.toggle('on', abrir);
+  $('#reactBtn').setAttribute('aria-expanded', String(abrir));
+};
+$('#reactTray').onclick = e => {
+  e.stopPropagation();
+  const b = e.target.closest('[data-e]');
+  if (!b) return;
+  sendReact(+b.dataset.e);
+  closeTray();
+};
+document.addEventListener('pointerdown', e => {
+  if (!$('#reactTray').hidden && !e.target.closest('#reactTray,#reactBtn')) closeTray();
+});
+function sendReact(i){
+  if (!reactOK() || Date.now() - reactAt < 600) return;   // segura a metralhadora de emojis
+  reactAt = Date.now();
+  showReact(ME, i);
+  if (NET.role === 'host') relayReact(ME, i);
+  else NET.send({t: 'react', e: i});
+}
+// Juiz: manda a reação de "p" para todos os outros
+function relayReact(p, i){
+  for (const g of NET.guests) if (g.seat != null && g.seat !== p && ligado(g)) try { g.conn.send({t: 'react', p, e: i}); } catch (e) {}
+}
+// Balão com o emoji saindo de quem reagiu (sua mão, a mão de cima ou a ficha do adversário)
+function showReact(p, i){
+  if (!REACOES[i] || p < 0 || p >= N) return;
+  const el = sideEl(p);
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const x = Math.max(36, Math.min(innerWidth - 36, r.left + r.width / 2 + (Math.random() * 60 - 30)));
+  const y = Math.max(110, Math.min(innerHeight - 40, (p === bottomP() ? r.top : r.top + r.height / 2) + 10));
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.innerHTML = `<b>${REACOES[i]}</b>${p === ME ? '' : `<span>${esc(nm(p))}</span>`}`;
+  b.style.setProperty('--x', `calc(${x}px - 50%)`);
+  b.style.setProperty('--y', `calc(${y}px - 100%)`);
+  document.body.appendChild(b);
+  setTimeout(() => b.remove(), 2500);
+  if (p !== ME) SFX.react();
+}
 
 // ---------- Tela inicial ----------
 function start(){
