@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16121f">
 <title>Quem é você?</title>
-<meta name="description" content="Descubra quem você é com perguntas de sim ou não, contra o relógio. Para 2.">
+<meta name="description" content="Descubra quem você é com perguntas de sim ou não, contra o relógio. Para 2, ou em turma num celular só.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -119,6 +119,24 @@ table.score td:first-child{border-radius:10px 0 0 10px;color:var(--muted)}
 table.score td:last-child{border-radius:0 10px 10px 0}
 table.score tr.total td{font-weight:900;font-size:17px;color:var(--ink)}
 .winner{font-size:26px}
+/* modo turma */
+.card.closed{cursor:pointer}
+.card.closed .in{background:repeating-linear-gradient(135deg,var(--panel) 0 14px,var(--bg) 14px 28px)}
+.card.closed .name{font-size:24px;color:var(--ink)}
+.tlist{width:100%;max-width:420px;display:flex;flex-direction:column;gap:6px}
+.trow{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 6px 6px 14px}
+.trow .nm{font-weight:800;font-size:16px;flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trow .pts{font-weight:900;font-size:20px;font-variant-numeric:tabular-nums;min-width:28px;text-align:right}
+.trow .plus{background:var(--ok);color:#fff;font-weight:900;font-size:22px;width:56px;height:44px;flex:none}
+.trow.top1{border-color:var(--warn)}
+.trow.bump{animation:bump .4s}
+@keyframes bump{40%{transform:scale(1.04)}}
+.tools{display:flex;gap:8px;width:100%;max-width:420px}
+.tools > *{flex:1;padding:10px 6px;font-size:14px}
+.names{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.names button{padding:6px 10px;border-radius:999px;font-size:14px;font-weight:700;background:var(--panel);border:1px solid var(--line)}
+.names button::after{content:' ✕';color:var(--muted)}
+table.score td.n{text-align:left}
 @media (prefers-reduced-motion:reduce){.go-btn,.ring.hurry,.card.pop{animation:none}#pop span.on{animation:none;opacity:1}}
 </style>
 </head>
@@ -290,8 +308,78 @@ function dispatch(a){
 }
 $('#stage').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
-  if (b && !b.disabled && S) dispatch({t: b.dataset.act});
+  if (!b || b.disabled) return;
+  if (MODE === 'turma') return turmaAct(b.dataset.act, b.dataset.p);
+  if (S) dispatch({t: b.dataset.act});
 });
+
+// ---------- Modo turma: um celular, todo mundo adivinha ----------
+// Quem está com o celular vê o personagem e responde sim ou não; a turma toda pergunta.
+// Quem acertar primeiro ganha ponto no "+". Sem tempo e sem pontuação automática.
+let T = null;
+function turmaStart(names){
+  const cats = G.cats.length ? G.cats : Object.keys(CATS);
+  T = {names, pts: names.map(() => 0), deck: embaralhar(cats.flatMap(c => CATS[c].itens.map(n => [n, c]))),
+       pos: 0, open: false, hist: [], bump: -1};
+  MODE = 'turma'; S = null;
+  hideOverlay(); keepAwake(); render();
+}
+function turmaAct(a, p){
+  if (!T) return;
+  if (a === 'reveal'){ T.open = true; SFX.go(); }
+  else if (a === 'hide') T.open = false;
+  else if (a === 'skip'){ T.pos++; T.open = false; SFX.pass(); pop('PULOU', '#ffb020'); }
+  else if (a === 'plus'){
+    p = +p; T.pts[p]++; T.hist.push({p, pos: T.pos}); T.pos++; T.open = false; T.bump = p;
+    SFX.ok(); pop(`+1 ${T.names[p]}!`, '#1fbf6a');
+    burst(innerWidth / 2, innerHeight / 3, 50, 1.4);
+  }
+  else if (a === 'undo'){
+    const h = T.hist.pop(); if (!h) return;
+    T.pts[h.p]--; T.pos = h.pos; T.open = false; T.bump = -1; SFX.pass();
+  }
+  else if (a === 'end') return turmaEnd();
+  render();
+  T.bump = -1;
+}
+function renderTurma(){
+  $('#bar').innerHTML = '';
+  $('#status').textContent = `👥 Turma · ${T.names.length} pessoas · personagem ${T.pos + 1}`;
+  const [n, c] = T.deck[T.pos % T.deck.length];
+  const max = Math.max(...T.pts);
+  const card = T.open
+    ? `<div class="card pop" data-act="hide"><div class="in"><div class="cat">${catLabel(c)}</div><div class="name ${nameClass(n)}">${esc(n)}</div></div></div>
+       <div class="muted">Só você olha! Responda <b>sim</b> ou <b>não</b>. Toque no card para esconder.</div>`
+    : `<div class="card closed" data-act="reveal"><div class="in"><div class="eye">🙈</div><div class="name">Toque para ver</div><div class="cat">só quem está com o celular</div></div></div>`;
+  const rows = T.names.map((nome, i) => `<div class="trow ${max > 0 && T.pts[i] === max ? 'top1' : ''} ${T.bump === i ? 'bump' : ''}">
+      <span class="nm">${esc(nome)}</span><span class="pts">${T.pts[i]}</span>
+      <button class="plus" data-act="plus" data-p="${i}" ${T.open ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button></div>`).join('');
+  $('#stage').innerHTML = `${card}
+    <div class="lead">Quem acertou? Toque no <b>+</b> e o próximo personagem fica escondido para passar o celular.</div>
+    <div class="tlist">${rows}</div>
+    <div class="tools">
+      <button class="btn" data-act="skip" ${T.open ? '' : 'disabled'}>⏭️ Pular</button>
+      <button class="btn" data-act="undo" ${T.hist.length ? '' : 'disabled'}>↩️ Desfazer</button>
+      <button class="btn" data-act="end">🏁 Encerrar</button>
+    </div>`;
+}
+function turmaEnd(){
+  const ordem = T.names.map((n, i) => [n, T.pts[i]]).sort((a, b) => b[1] - a[1]);
+  const top = ordem[0][1], lideres = ordem.filter(x => x[1] === top && top > 0).map(x => x[0]);
+  const medalha = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}º`;
+  let pos = 0;
+  const rows = ordem.map((x, i) => { if (i && x[1] < ordem[i - 1][1]) pos = i; return `<tr><td>${medalha(pos)}</td><td class="n">${esc(x[0])}</td><td>${x[1]}</td></tr>`; }).join('');
+  if (top > 0){ confetti(); SFX.win(); }
+  overlay(`<div class="panel">${LOGO}
+    <div class="winner">${!lideres.length ? 'Ninguém pontuou 😅' : lideres.length > 1 ? `Empate: <b>${lideres.map(esc).join(' e ')}</b> 🤝` : `<b>${esc(lideres[0])}</b> venceu! 🏆`}</div>
+    <table class="score"><tr><th></th><th class="n">Quem</th><th>Pontos</th></tr>${rows}</table>
+    <button class="btn primary back">Continuar jogando</button>
+    <button class="btn again">Zerar e jogar de novo</button>
+    <button class="btn leave">Menu de jogos</button></div>`, 'end');
+  $('#overlay .back').onclick = () => { hideOverlay(); render(); };
+  $('#overlay .again').onclick = () => turmaStart(T.names);
+  $('#overlay .leave').onclick = () => leave(true);
+}
 
 // ---------- Render ----------
 function renderBar(){
@@ -364,6 +452,7 @@ function renderStage(){
 }
 
 function render(){
+  if (MODE === 'turma' && T) return renderTurma();
   if (!S) return;
   renderBar(); renderStage(); drawClock();
 }
@@ -725,12 +814,19 @@ function start(){
       ${som}
       <div class="lbl">Categorias</div>
       <div class="chips" id="cats">${Object.entries(CATS).map(([k, c]) => `<button data-cat="${k}">${c.ico} ${c.nome}</button>`).join('')}</div>
-      <div class="lbl">Tempo por vez</div>
+      <div class="lbl" id="tempoLbl">Tempo por vez</div>
       <div class="themes" id="tempos">${TEMPOS.map(t => `<button data-tempo="${t}">${t} s</button>`).join('')}</div>
       <div class="lbl">Como jogar</div>
       <div class="themes" role="tablist" aria-label="Modo">
         <button data-mode-pick="mesa" role="tab">📱 1 celular</button>
         <button data-mode-pick="online" role="tab">📲 2 celulares</button>
+        <button data-mode-pick="turma" role="tab">👥 Turma</button>
+      </div>
+      <div class="stack" id="modeTurma" hidden>
+        <div class="muted">Um celular só · quem segura vê o personagem e responde sim ou não; a turma toda pergunta. Quem acertar primeiro ganha ponto no <b>+</b>. Sem tempo.</div>
+        <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
+        <div class="names" id="tNames"></div>
+        <button class="btn primary" id="tStart">Começar</button>
       </div>
       <div class="stack" id="modeMesa">
         <div class="muted">O celular fica com quem responde · funciona sem internet</div>
@@ -758,11 +854,33 @@ function start(){
     document.querySelectorAll('[data-tempo]').forEach(b => b.onclick = () => { G.tempo = +b.dataset.tempo; salvarPrefs(); paintCfg(); });
     paintCfg();
     const pickMode = m => {
-      $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online';
+      $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online'; $('#modeTurma').hidden = m !== 'turma';
       document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('on', b.dataset.modePick === m));
-      try { localStorage.setItem('sobra-modo', m); } catch (e) {}
+      $('.rules').hidden = m === 'turma';
+      $('#tempoLbl').hidden = $('#tempos').hidden = m === 'turma';
+      try { if (m === 'turma') localStorage.setItem('quem-modo', 'turma'); else { localStorage.removeItem('quem-modo'); localStorage.setItem('sobra-modo', m); } } catch (e) {}
     };
-    let modo = 'mesa'; try { modo = localStorage.getItem('sobra-modo') === 'online' ? 'online' : 'mesa'; } catch (e) {}
+    let modo = 'mesa'; try { modo = localStorage.getItem('quem-modo') === 'turma' ? 'turma' : localStorage.getItem('sobra-modo') === 'online' ? 'online' : 'mesa'; } catch (e) {}
+    // nomes da turma (lembrados para a próxima vez)
+    let turma = [];
+    try { turma = JSON.parse(localStorage.getItem('quem-turma') || '[]').filter(x => typeof x === 'string').slice(0, 12); } catch (e) {}
+    const paintTurma = () => {
+      $('#tNames').innerHTML = turma.map((n, i) => `<button data-del="${i}" aria-label="Tirar ${esc(n)}">${esc(n)}</button>`).join('')
+        || '<span class="muted">Adicione pelo menos 2 pessoas</span>';
+      $('#tStart').disabled = turma.length < 2;
+      $('#tStart').textContent = turma.length >= 2 ? `Começar com ${turma.length}` : 'Começar';
+      try { localStorage.setItem('quem-turma', JSON.stringify(turma)); } catch (e) {}
+    };
+    const addTurma = () => {
+      const n = $('#tName').value.trim().slice(0, 14);
+      if (n && turma.length < 12 && !turma.some(x => x.toLowerCase() === n.toLowerCase())) turma.push(n);
+      $('#tName').value = ''; $('#tName').focus(); paintTurma();
+    };
+    $('#tAdd').onclick = addTurma;
+    $('#tName').onkeydown = e => { if (e.key === 'Enter') addTurma(); };
+    $('#tNames').onclick = e => { const b = e.target.closest('[data-del]'); if (b){ turma.splice(+b.dataset.del, 1); paintTurma(); } };
+    $('#tStart').onclick = () => { if (turma.length >= 2){ SFX.unlock(); turmaStart(turma.slice()); } };
+    paintTurma();
     document.querySelectorAll('[data-mode-pick]').forEach(b => b.onclick = () => pickMode(b.dataset.modePick));
     pickMode(modo);
     $('#startBtn').onclick = () => {
