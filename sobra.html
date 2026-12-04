@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16121f">
 <title>SOBRA</title>
-<meta name="description" content="Jogo de cartas caótico para 2 pessoas: num celular só, offline, ou cada um no seu.">
+<meta name="description" content="Jogo de cartas caótico: 2 pessoas num celular só, offline, ou de 2 a 4 online, cada um no seu.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
@@ -160,6 +160,22 @@ a.btn.zap{background:#25D366;border-color:#25D366;color:#06301a}
 .waiting{font-weight:700}
 .dots::after{content:'';animation:dots 1.4s steps(4) infinite}
 @keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+/* 3 ou 4 jogadores: fichas dos adversários */
+.chips{display:flex;align-items:center;gap:4px;padding:4px 2px}
+.chip{flex:1;min-width:0;background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:8px 4px;text-align:center;transition:background .3s,border-color .3s,opacity .3s}
+.chip .nm{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip .n{font-size:28px;font-weight:900;line-height:1.15}
+.chip .muted{font-size:12px}
+.chip.active{border-color:var(--accent);background:rgba(255,33,140,.12);animation:activeGlow 2.2s ease-in-out infinite}
+.chip.nextup{border-style:dashed;border-color:var(--muted)}
+.chip.out{opacity:.4}
+.arrow{flex:none;color:var(--muted);font-weight:900;font-size:18px}
+.dirbadge{background:var(--panel);border:1px solid var(--line);padding:4px 12px;border-radius:999px;font-weight:700;font-size:13px}
+.players{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.players span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-weight:700;font-size:14px}
+.players span.off{opacity:.45;text-decoration:line-through}
+.players span.free{color:var(--muted);border-style:dashed;font-weight:600}
+@media (prefers-reduced-motion:reduce){.chip.active{animation:none}}
 /* o atributo hidden sempre vence o display das classes */
 [hidden]{display:none !important}
 /* tela maior que o celular: rola desde o topo em vez de cortar o logo */
@@ -182,6 +198,7 @@ a.btn.zap{background:#25D366;border-color:#25D366;color:#06301a}
     </div>
     <div class="suitbadge" id="suit"></div>
     <div class="stackbadge" id="stack" hidden></div>
+    <div class="dirbadge" id="dir" hidden></div>
     <div class="hint" id="hint"></div>
   </div>
 
@@ -228,10 +245,17 @@ function buildDeck(){
 function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; } return a; }
 
 // ---------- Estado ----------
-// N = número de jogadores. Hoje é 2; a lógica usa "próximo jogador" para poder crescer depois.
-const N = 2;
-const next = p => (p + 1) % N;
-const G = {names:['Jogador de baixo','Jogador de cima'], score:[0,0], starter:0};
+// N = número de jogadores: 2 no modo mesa; 2, 3 ou 4 no online.
+// R.dir = sentido do jogo (1 = horário, -1 = anti-horário); R.out = quem saiu da rodada.
+let N = 2;
+const isOut = q => !!(R && R.out && R.out[q]);
+function next(p){
+  const d = R && R.dir ? R.dir : 1;
+  for (let i = 1; i <= N; i++){ const q = ((p + d * i) % N + N) % N; if (!isOut(q)) return q; }
+  return p;
+}
+const vivos = () => Array.from({length: N}, (_, q) => q).filter(q => !isOut(q));
+const G = {names:['Jogador de baixo','Jogador de cima'], score:[0,0], starter:0, gone: new Set()};
 let R = null;
 const $ = s => document.querySelector(s);
 const nm = p => G.names[p];
@@ -245,7 +269,9 @@ let MODE = 'mesa', ME = 0, NET = null, OV = null;
 const online = () => MODE === 'online';
 const isOpen = () => online() || R.revealed;           // cartas de quem joga estão à mostra
 const bottomP = () => online() ? ME : 0;               // jogador mostrado embaixo
-const sideEl = p => $(p === bottomP() ? '#side0' : '#side1');
+const chips = () => online() && N > 2;                 // 3 ou 4 jogadores: adversários viram fichas
+const sideEl = p => p === bottomP() ? $('#side0') : (chips() && $(`#side1 .chip[data-p="${p}"]`)) || $('#side1');
+const hitEl = p => { const el = sideEl(p); return el.querySelector('.hand-wrap') || el; };
 const sideP = dom => dom === 0 ? bottomP() : next(bottomP());
 const rotOf = p => !online() && p === 1 ? 180 : 0;
 const flipView = () => !online() && R && R.cur === 1;
@@ -298,8 +324,10 @@ function draw(p, n){
 function newRound(){
   R = {deck: shuffle(buildDeck()), discard: [], hands: Array.from({length: N}, () => []), cur: G.starter,
        suit: null, stack: 0, drawn: null, declared: false, denuncia: null, revealed: false, over: false,
-       log: '', result: null, justPlayed: null, round: G.score.reduce((a, b) => a + b, 0) + 1};
-  for (let p = 0; p < N; p++) draw(p, MAO_INICIAL);
+       log: '', result: null, justPlayed: null, round: G.score.reduce((a, b) => a + b, 0) + 1,
+       dir: 1, out: Array.from({length: N}, (_, q) => G.gone.has(q))};
+  if (R.out[R.cur]) R.cur = next(R.cur);
+  for (const p of vivos()) draw(p, MAO_INICIAL);
   const i = R.deck.findIndex(c => c.kind === 'num');
   R.discard.push(R.deck.splice(i, 1)[0]);
   R.suit = topCard().suit;
@@ -342,23 +370,35 @@ function resolve(c, suit){
   const p = R.cur, o = next(p);
   R.suit = suit;
   let msg = `${nm(p)} jogou ${cardName(c)}`;
-  let keepTurn = false;
+  let keepTurn = false, skip = 0;
+  const dupla = vivos().length <= 2;               // a dois, pular e inverter = jogar de novo
 
   switch (c.kind){
     case 'bloq':
-      keepTurn = true; fx('pop', 'CANCELADE!', true); msg = `${nm(o)} foi CANCELADE! ${nm(p)} joga de novo`; break;
+      fx('pop', 'CANCELADE!', true);
+      if (dupla){ keepTurn = true; msg = `${nm(o)} foi CANCELADE! ${nm(p)} joga de novo`; }
+      else { skip = 1; msg = `${nm(o)} foi CANCELADE!`; }
+      break;
     case 'inv':
-      if (R.stack > 0){ msg = `${nm(p)} devolveu o acúmulo com Inverter!`; fx('pop', `+${R.stack}`); }
-      else { keepTurn = true; msg = `Inverter! ${nm(p)} joga de novo`; }
+      R.dir = -R.dir;
+      if (R.stack > 0){ msg = `${nm(p)} devolveu o acúmulo para ${nm(next(p))}!`; fx('pop', `+${R.stack}`); }
+      else if (dupla){ keepTurn = true; msg = `Inverter! ${nm(p)} joga de novo`; }
+      else { msg = `Inverteu! Agora no sentido ${R.dir === 1 ? 'horário ↻' : 'anti-horário ↺'}`; fx('pop', R.dir === 1 ? '↻' : '↺', true); }
       break;
     case 'mais2': R.stack += 2; fx('pop', `+${R.stack}!`, R.stack >= 8); fx('flash', '#ff218c'); fx('sfx', 'stack', R.stack); break;
     case 'mais4': R.stack += 4; fx('pop', `+${R.stack}!`, R.stack >= 8); fx('flash', '#ff218c'); fx('sfx', 'stack', R.stack); msg += ` · naipe ${SUITS[suit].nome}`; break;
     case 'coringa': msg += ` · naipe ${SUITS[suit].nome}`; break;
-    case 'troca':
-      [R.hands[p], R.hands[o]] = [R.hands[o], R.hands[p]];
+    case 'troca': {
+      if (!R.hands[p].length) break;               // a TROCA foi a última carta: vale a vitória
+      // todas as mãos passam para o próximo, no sentido atual do jogo
+      const antes = R.hands.slice();
+      for (const q of vivos()) R.hands[next(q)] = antes[q];
+      R.denuncia = null;
       fx('pop', 'TROCA!', true); fx('flash', '#21b1ff'); fx('sfx', 'troca');
-      msg = `TROCA! As mãos foram trocadas · naipe ${SUITS[suit].nome}`;
+      msg = dupla ? `TROCA! As mãos foram trocadas · naipe ${SUITS[suit].nome}`
+                  : `TROCA! As mãos rodaram no sentido ${R.dir === 1 ? 'horário ↻' : 'anti-horário ↺'} · naipe ${SUITS[suit].nome}`;
       break;
+    }
   }
 
   if (R.hands[p].length === 0){ endRound(p, `${nm(p)} zerou a mão`); return; }
@@ -366,7 +406,7 @@ function resolve(c, suit){
   if (c.kind !== 'troca' && R.hands[p].length === 1 && !R.declared) R.denuncia = p;
 
   if (keepTurn){ R.log = msg; render(); return; }
-  endTurn(msg);
+  endTurn(msg, skip);
 }
 
 function onDraw(p){
@@ -403,7 +443,7 @@ function onSobra(p){
 
 function onDenuncia(p){
   const f = R.denuncia; // quem esqueceu
-  if (R.over || f === null || f === p || R.hands[f].length !== 1) return;
+  if (R.over || f === null || f === p || isOut(p) || R.hands[f].length !== 1) return;
   draw(f, 2);
   fx('fly', f, 2); fx('sfx', 'denuncia'); fx('sfx', 'draw', 2);
   R.denuncia = null;
@@ -413,19 +453,32 @@ function onDenuncia(p){
   render();
 }
 
+// 20 cartas: sai da rodada e as cartas voltam para o monte. Se sobrar só um, ele vence.
 function mercy(p){
-  if (R.hands[p].length >= LIMITE){
-    endRound(next(p), `${nm(p)} chegou a ${LIMITE} cartas na mão`);
-    return true;
-  }
-  return false;
+  if (R.hands[p].length < LIMITE) return false;
+  const resto = vivos().filter(q => q !== p);
+  if (resto.length === 1){ endRound(resto[0], `${nm(p)} chegou a ${LIMITE} cartas na mão`); return true; }
+  eliminate(p, `${nm(p)} chegou a ${LIMITE} cartas e saiu da rodada!`);
+  return true;
+}
+function eliminate(p, msg){
+  R.out[p] = true;
+  R.deck = shuffle([...R.deck, ...R.hands[p]]);
+  R.hands[p] = [];
+  if (R.denuncia === p) R.denuncia = null;
+  const resto = vivos();
+  if (resto.length === 1){ endRound(resto[0], msg); return; }
+  fx('pop', 'FORA!', true); fx('sfx', 'denuncia');
+  if (R.cur === p){ R.stack = 0; endTurn(msg); }
+  else { R.log = msg; render(); }
 }
 
-function endTurn(msg){
+function endTurn(msg, skip = 0){
   R.drawn = null;
   R.declared = false;
   R.revealed = false;
   R.cur = next(R.cur);
+  for (let i = 0; i < skip; i++) R.cur = next(R.cur);
   fx('sfx', 'turn');
   R.log = msg;
   render();
@@ -444,7 +497,7 @@ function endRound(w, reason){
 function nextRound(){
   if (!R || !R.over) return;
   if (R.result.fim) G.score = G.score.map(() => 0);
-  G.starter = next(G.starter);
+  G.starter = (G.starter + 1) % N;
   newRound();
 }
 
@@ -481,7 +534,7 @@ const LOGO = `<div class="logo"><img src="icons/icon.svg" alt="">SOBRA</div>`;
 
 function showRoundEnd(){
   const {w, reason, fim} = R.result;
-  const score = G.names.map((n, i) => `${esc(n)} ${G.score[i]}`).join(' × ');
+  const score = G.names.map((n, i) => `${esc(n)} ${G.score[i]}`).join(N === 2 ? ' × ' : ' · ');
   const panel = `<div class="panel">${LOGO}
     <div class="muted">${esc(reason)}</div>
     <div class="big-turn"><b>${esc(nm(w))}</b> venceu ${fim ? 'a partida!' : 'a rodada'}</div>
@@ -602,7 +655,7 @@ function landFx(c){
   const strong = ['mais2','mais4','troca'].includes(c.kind), action = c.kind !== 'num';
   burst(x, y, c.suit ? SUIT_COLORS[c.suit] : ALL_COLORS, strong ? 90 : action ? 50 : 28, strong ? 1.6 : 1);
 }
-function sideBurst(p, colors, n){ const [x, y] = centerOf(sideEl(p).querySelector('.hand-wrap')); burst(x, y, colors, n, 1.2); }
+function sideBurst(p, colors, n){ const [x, y] = centerOf(hitEl(p)); burst(x, y, colors, n, 1.2); }
 function confetti(){
   if (!FXOK) return;
   const w = innerWidth, h = innerHeight;
@@ -616,7 +669,7 @@ function flash(color){
 }
 function flyDraws(p, n){
   if (!FXOK || !n) return;
-  const from = $('#deck').getBoundingClientRect(), to = sideEl(p).querySelector('.hand-wrap').getBoundingClientRect();
+  const from = $('#deck').getBoundingClientRect(), to = hitEl(p).getBoundingClientRect();
   const rot = rotOf(p);
   for (let i = 0; i < Math.min(n, 12); i++){
     const f = document.createElement('div');
@@ -656,18 +709,19 @@ function buildSide(dom){
 }
 
 function renderSide(p){
-  const el = sideEl(p), o = next(p), n = R.hands[p].length;
+  const el = sideEl(p), n = R.hands[p].length;
   const mine = !online() || p === ME;                         // este celular controla esse jogador?
   const active = R.cur === p && !R.over;
+  const fora = isOut(p) && !R.over;
   const faceUp = online() ? p === ME : (active && R.revealed);
   const canUse = active && mine && isOpen();
   el.classList.toggle('active', active);
   el.querySelector('.nm').textContent = nm(p);
-  el.querySelector('.cnt').textContent = `${n} carta${n === 1 ? '' : 's'}`;
-  el.querySelector('.sc').textContent = `${G.score[p]} × ${G.score[o]}`;
+  el.querySelector('.cnt').textContent = fora ? '' : `${n} carta${n === 1 ? '' : 's'}`;
+  el.querySelector('.sc').textContent = N === 2 ? `${G.score[p]} × ${G.score[1 - p]}` : `🏆 ${G.score[p]}`;
   const tag = el.querySelector('.tag');
-  tag.hidden = !active;
-  tag.textContent = mine ? 'SUA VEZ' : 'JOGANDO';
+  tag.hidden = !active && !fora;
+  tag.textContent = fora ? 'FORA DA RODADA' : mine ? 'SUA VEZ' : 'JOGANDO';
 
   const wrap = el.querySelector('.hand-wrap');
   let html = '<div class="hand">';
@@ -684,15 +738,42 @@ function renderSide(p){
 
   const den = el.querySelector('[data-act="den"]');
   const f = R.denuncia;
-  const canDen = mine && !R.over && f !== null && f !== p && R.hands[f].length === 1;
+  const canDen = mine && !R.over && !fora && f !== null && f !== p && R.hands[f].length === 1;
   den.hidden = !canDen;
   if (canDen) den.textContent = `${nm(f)} esqueceu o SOBRA! (+2)`;
+}
+
+// Fichas dos adversários (3 ou 4 jogadores), na ordem da roda a partir de quem está depois de mim
+function renderChips(){
+  const el = $('#side1');
+  el.classList.remove('active');
+  const seta = R.dir === 1 ? '→' : '←';
+  let h = '<div class="chips">';
+  for (let i = 1; i < N; i++){
+    const p = (ME + i) % N, n = R.hands[p].length, fora = isOut(p);
+    const cls = [R.cur === p && !R.over ? 'active' : '', fora ? 'out' : '', !R.over && !fora && next(R.cur) === p && R.cur !== p ? 'nextup' : ''].join(' ');
+    h += `<div class="chip ${cls}" data-p="${p}">
+      <div class="nm">${esc(nm(p))}</div>
+      <div class="n">${fora ? '✕' : n}</div>
+      <div class="muted">${fora ? 'fora' : R.cur === p && !R.over ? 'jogando' : n === 1 ? 'carta' : 'cartas'} · 🏆 ${G.score[p]}</div>
+    </div>`;
+    if (i < N - 1) h += `<div class="arrow">${seta}</div>`;
+  }
+  el.innerHTML = h + '</div>';
 }
 
 function render(){
   if (!R) return;
   $('#app').classList.toggle('online', online());
-  for (let p = 0; p < N; p++) renderSide(p);
+  $('#app').classList.toggle('multi', chips());
+  if (chips()){ renderSide(ME); renderChips(); }
+  else {
+    if (!$('#side1 .side-head')) buildSide(1);
+    for (let p = 0; p < N; p++) renderSide(p);
+  }
+  const db = $('#dir');
+  db.hidden = vivos().length <= 2 || R.over;
+  if (!db.hidden) db.textContent = `${R.dir === 1 ? '↻ Horário' : '↺ Anti-horário'} · depois: ${nm(next(R.cur))}`;
   $('#center').classList.toggle('flip', flipView());
   $('#log').textContent = R.log;
   $('#deckCount').textContent = `${R.deck.length} no monte`;
@@ -706,7 +787,8 @@ function render(){
   st.hidden = R.stack === 0;
   st.textContent = `Acúmulo +${R.stack}`;
   const myTurn = !online() || R.cur === ME;
-  $('#hint').textContent = !isOpen() || !myTurn ? `Vez de ${nm(R.cur)}`
+  $('#hint').textContent = online() && isOut(ME) ? 'Você saiu desta rodada. Na próxima, volta com 7 cartas.'
+    : !isOpen() || !myTurn ? `Vez de ${nm(R.cur)}`
     : R.drawn ? 'A carta comprada serve: jogue ou passe'
     : R.stack > 0 ? 'Responda com +2, +4 ou Inverter, ou compre o acúmulo' : '';
 }
@@ -874,72 +956,160 @@ async function loadIce(){
 }
 async function loadNet(){ await loadScript('vendor/peerjs.min.js'); await loadScript('vendor/qrcode.js'); await loadIce(); }
 
-// Estado enviado ao convidado: sem as cartas do juiz e sem o monte
+// Estado enviado a cada convidado: só a própria mão, sem o monte e sem as cartas dos outros
 function view(p){
   return {...R, deck: null, deckN: R.deck.length, discard: R.discard.slice(-3),
     hands: R.hands.map((h, i) => i === p ? h : h.length),
     drawn: R.drawn ? (R.cur === p ? R.drawn : {id: -99}) : null};
 }
+// ---- Anfitrião: guarda os convidados (até 3) ----
+// NET.guests: [{token, name, conn, last, seat}] · seat = lugar na roda (1, 2, 3), definido ao começar
+const ligado = g => !!(g.conn && g.conn.open);
+const guestOf = conn => NET.guests.find(g => g.conn === conn);
+function faltando(){          // quem caiu no meio da partida (e ainda não foi tirado do jogo)
+  if (!R) return [];
+  return NET.guests.filter(g => g.seat != null && !ligado(g) && !G.gone.has(g.seat));
+}
 function sync(){
   if (!NET || NET.role !== 'host') return;
   const ev = NET.out; NET.out = [];
-  if (R && NET.conn && NET.conn.open) NET.conn.send({t: 'state', r: view(1), g: {names: G.names, score: G.score}, ev});
+  if (!R) return lobbySync();
+  const wait = faltando().map(g => g.name);
+  for (const g of NET.guests){
+    if (g.seat == null || !ligado(g)) continue;
+    try { g.conn.send({t: 'state', r: view(g.seat), g: {names: G.names, score: G.score, n: N}, me: g.seat, ev, wait}); } catch (e) {}
+  }
+}
+function lobbySync(){
+  const names = [NET.name, ...NET.guests.map(g => g.name)];
+  for (const g of NET.guests) if (ligado(g)) try { g.conn.send({t: 'lobby', names, max: NET.max}); } catch (e) {}
 }
 function applyState(m){
   if (NET){ NET.gotState = true; clearTimeout(NET.t3); }
-  G.names = m.g.names; G.score = m.g.score;
+  G.names = m.g.names; G.score = m.g.score; N = m.g.n || 2; ME = m.me ?? 1;
   const r = m.r;
   r.hands = r.hands.map(h => Array.isArray(h) ? h : Array.from({length: h}, (_, i) => ({id: -1 - i})));
   r.deck = new Array(r.deckN);
   const wasNew = !R;
   R = r;
-  if (R.over && R.result){ if (OV !== 'round') showRoundEnd(); }
+  if (m.wait && m.wait.length) showWait(m.wait);
+  else if (R.over && R.result){ if (OV !== 'round') showRoundEnd(); }
   else if (OV) hideOverlay();
   render();
   if (wasNew) SFX.join();
   for (const [name, ...args] of m.ev || []) { try { FXFN[name](...args); } catch (e) {} }
   keepAwake();
 }
+function showWait(names){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Partida pausada</div>
+    <div class="muted">Aguardando <b>${names.map(esc).join(', ')}</b> voltar<span class="dots"></span></div>
+    <div class="muted">Quem caiu só precisa abrir o link da sala de novo.</div>
+    <button class="btn leave">Sair da sala</button></div>`, 'wait');
+  $('#overlay .leave').onclick = leave;
+}
+function showGuestLobby(m){
+  if (NET){ NET.gotState = true; clearTimeout(NET.t3); }
+  const vagas = Math.max(0, m.max - m.names.length);
+  overlay(`<div class="panel">${LOGO}
+    <div class="big-turn">Você está na sala!</div>
+    <div class="muted">${m.names.length} de ${m.max} jogadores</div>
+    <div class="players">${m.names.map(n => `<span>${esc(n)}</span>`).join('')}${'<span class="free">vaga</span>'.repeat(vagas)}</div>
+    <div class="waiting">${vagas ? 'Aguardando a sala completar' : 'Começando'}<span class="dots"></span></div>
+    <button class="btn leave">Sair da sala</button></div>`, 'globby');
+  $('#overlay .leave').onclick = leave;
+  keepAwake();
+}
 
-async function createRoom(name){
+async function createRoom(name, max){
   overlay(`<div class="panel">${LOGO}<div class="big-turn">Criando a sala…</div></div>`, 'net');
   try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Abra o jogo com internet uma vez e tente de novo.'); }
   MODE = 'online'; ME = 0;
-  G.names = [name, 'Convidado']; G.score = [0, 0]; G.starter = 0;
   const code = novoCodigo();
   const peer = new Peer(PREFIXO + code, peerOpts());
-  NET = {role: 'host', peer, conn: null, code, out: [], send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
+  NET = {role: 'host', peer, code, name, max, guests: [], out: []};
+  G.gone = new Set();
   peer.on('open', () => showLobby());
   peer.on('error', err => {
-    if (err.type === 'unavailable-id'){ peer.destroy(); createRoom(name); }
+    if (err.type === 'unavailable-id'){ peer.destroy(); createRoom(name, max); }
     else if (!R) netError(netMsg(err));
   });
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
   peer.on('connection', conn => {
-    if (NET.conn && NET.conn.open && Date.now() - NET.last < 8000){   // sala cheia
-      conn.on('open', () => { conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); });
-      return;
-    }
-    NET.conn = conn;
-    NET.last = Date.now();
     conn.on('data', m => onHostData(conn, m));
-    conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
+    conn.on('close', () => onGuestClose(conn));
   });
 }
 
+function recusar(conn, motivo){ try { conn.send({t: 'full', motivo}); } catch (e) {} setTimeout(() => { try { conn.close(); } catch (e) {} }, 600); }
+
 function onHostData(conn, m){
-  if (!m || conn !== NET.conn) return;
-  NET.last = Date.now();
+  if (!m) return;
+  let g = guestOf(conn);
+  if (g) g.last = Date.now();
   if (m.t === 'ping') return;
   if (m.t === 'hello'){
-    G.names[1] = String(m.name || 'Convidado').slice(0, 14);
-    SFX.join();
-    keepAwake();
-    if (!R) newRound();                         // primeira vez: começa a partida
-    else if (R.over && R.result) showRoundEnd(); // voltou depois de cair: segue de onde parou
-    else { hideOverlay(); render(); }
-    sync();
-  } else if (m.t === 'act' && m.a) act(1, m.a);
+    const tok = String(m.tok || '').slice(0, 40), nome = String(m.name || 'Convidado').slice(0, 14);
+    g = NET.guests.find(x => x.token === tok);
+    if (!g && R){                                // partida em andamento: só volta quem já estava
+      const caidos = faltando();                 // só quem caiu e a partida está esperando
+      if (caidos.length === 1) g = caidos[0];   // perdeu o identificador (ex.: outro navegador)
+      else return recusar(conn, 'andamento');
+    }
+    if (!g){
+      if (NET.guests.length >= NET.max - 1) return recusar(conn, 'cheia');
+      g = {seat: null}; NET.guests.push(g);
+    }
+    if (g.conn && g.conn !== conn){ const velha = g.conn; g.conn = null; try { velha.close(); } catch (e) {} }
+    Object.assign(g, {conn, token: tok, name: nome, last: Date.now()});
+    SFX.join(); keepAwake();
+    if (!R){
+      if (NET.guests.length >= NET.max - 1) startOnline();
+      else { showLobby(); lobbySync(); }
+    } else {
+      G.names[g.seat] = nome;
+      G.gone.delete(g.seat);                     // quem foi tirado e voltou joga a partir da próxima rodada
+      retomar();
+    }
+    return;
+  }
+  if (m.t === 'act' && m.a && g && g.seat != null && R && !faltando().length) act(g.seat, m.a);
+}
+
+function startOnline(){
+  NET.guests = NET.guests.filter(ligado);
+  if (!NET.guests.length) return showLobby();
+  N = NET.guests.length + 1;
+  NET.guests.forEach((g, i) => { g.seat = i + 1; });
+  G.names = [NET.name, ...NET.guests.map(g => g.name)];
+  G.score = Array(N).fill(0); G.starter = 0; G.gone = new Set();
+  newRound();
+  sync();
+}
+
+function onGuestClose(conn){
+  const g = guestOf(conn);
+  if (!g) return;
+  g.conn = null;
+  if (!R){ NET.guests = NET.guests.filter(x => x !== g); showLobby(); lobbySync(); return; }
+  retomar();
+}
+
+// Pausa enquanto alguém estiver fora; retoma sozinho quando todos voltarem
+function retomar(){
+  const f = faltando();
+  if (f.length){ showLobby(f); sync(); return; }
+  if (R.over && R.result) showRoundEnd();
+  else hideOverlay();
+  render(); sync();
+}
+
+// Anfitrião tira do jogo quem caiu e não voltou
+function seguirSem(seat){
+  G.gone.add(seat);
+  if (R && !R.over && !R.out[seat]){
+    eliminate(seat, `${nm(seat)} saiu da partida`);
+  }
+  retomar();
 }
 
 async function joinRoom(code, name){
@@ -949,13 +1119,17 @@ async function joinRoom(code, name){
   try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Confira a internet.'); }
   MODE = 'online'; ME = 1;
   try { localStorage.setItem('sobra-nome', name); } catch (e) {}
+  // identificador deste celular na sala: permite voltar ao mesmo lugar se a conexão cair
+  let tok = '';
+  try { tok = sessionStorage.getItem('sobra-tok-' + code) || ''; } catch (e) {}
+  if (!tok){ tok = Math.random().toString(36).slice(2) + Date.now().toString(36); try { sessionStorage.setItem('sobra-tok-' + code, tok); } catch (e) {} }
   const peer = new Peer(undefined, peerOpts());
-  NET = {role: 'guest', peer, conn: null, code, name, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
+  NET = {role: 'guest', peer, conn: null, code, name, tok, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
   // etapa 1: falar com o servidor de apresentação
   NET.t1 = setTimeout(() => { if (!peer.open) netError('O servidor de conexão não respondeu. Confira a internet deste celular e tente de novo.', true); }, 12000);
   peer.on('open', () => { clearTimeout(NET.t1); connectToHost(); });
   peer.on('error', err => netError(err.type === 'peer-unavailable'
-    ? 'Sala não encontrada. Confira o código, ou peça para a outra pessoa criar uma sala nova.' : netMsg(err)));
+    ? 'Sala não encontrada. Confira o código, ou peça para quem criou fazer uma sala nova.' : netMsg(err)));
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
 }
 
@@ -963,46 +1137,44 @@ function connectToHost(){
   if (!NET || NET.role !== 'guest' || NET.peer.destroyed) return;
   if (NET.peer.disconnected) NET.peer.reconnect();
   const conn = NET.peer.connect(PREFIXO + NET.code, {reliable: true, serialization: 'json'});
-  // etapa 2: ligar os dois celulares
+  // etapa 2: ligar os celulares
   const falhaLigacao = () => {
     if (NET.conn !== conn || NET.gotState) return;
     clearTimeout(NET.t2); NET.conn = null; try { conn.close(); } catch (e) {}
-    netError('Os dois celulares se encontraram, mas não conseguiram se ligar. Muitos roteadores bloqueiam a ligação entre aparelhos do mesmo Wi-Fi. Tentem com um dos celulares nos dados móveis.', true);
+    netError('Os celulares se encontraram, mas não conseguiram se ligar. Muitos roteadores bloqueiam a ligação entre aparelhos do mesmo Wi-Fi. Tente com este celular nos dados móveis.', true);
   };
   clearTimeout(NET.t2); NET.gotState = false;
   NET.t2 = setTimeout(() => { if (!conn.open) falhaLigacao(); }, 15000);
   conn.on('iceStateChanged', st => { if (st === 'failed') falhaLigacao(); });
   NET.conn = conn;
   conn.on('open', () => {
-    clearTimeout(NET.t2); NET.last = Date.now(); conn.send({t: 'hello', name: NET.name});
-    // etapa 3: a sala precisa responder com o jogo
+    clearTimeout(NET.t2); NET.last = Date.now(); conn.send({t: 'hello', name: NET.name, tok: NET.tok});
+    // etapa 3: a sala precisa responder
     NET.t3 = setTimeout(() => { if (NET.conn === conn && !NET.gotState) netError('Os celulares se ligaram, mas a sala não respondeu. Confira se quem criou a sala está com o jogo aberto na tela.', true); }, 8000);
   });
   conn.on('data', m => {
     NET.last = Date.now();
-    if (m && m.t === 'state') applyState(m);
-    else if (m && m.t === 'full') netError('Essa sala já tem dois jogadores.');
+    if (!m) return;
+    if (m.t === 'state') applyState(m);
+    else if (m.t === 'lobby') showGuestLobby(m);
+    else if (m.t === 'full'){ NET.conn = null; netError(m.motivo === 'andamento' ? 'Essa partida já começou.' : 'Essa sala já está cheia.'); }
   });
   conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
 }
 
 function onDrop(){
-  if (!NET) return;
-  if (NET.role === 'guest'){
-    overlay(`<div class="panel">${LOGO}<div class="big-turn">A conexão caiu</div>
-      <div class="muted">Confira a internet dos dois celulares. A partida continua de onde parou.</div>
-      <button class="btn primary retry">Reconectar</button><button class="btn leave">Sair da sala</button></div>`, 'net');
-    $('#overlay .retry').onclick = () => { overlay(`<div class="panel">${LOGO}<div class="big-turn">Reconectando…</div></div>`, 'net'); connectToHost(); };
-    $('#overlay .leave').onclick = leave;
-  } else if (R){
-    showLobby(`${esc(nm(1))} saiu da partida. Quando abrir o link de novo, o jogo continua de onde parou.`);
-  }
+  if (!NET || NET.role !== 'guest') return;
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">A conexão caiu</div>
+    <div class="muted">Confira a internet. A partida fica pausada e continua de onde parou.</div>
+    <button class="btn primary retry">Reconectar</button><button class="btn leave">Sair da sala</button></div>`, 'net');
+  $('#overlay .retry').onclick = () => { overlay(`<div class="panel">${LOGO}<div class="big-turn">Reconectando…</div></div>`, 'net'); connectToHost(); };
+  $('#overlay .leave').onclick = leave;
 }
 
 function netMsg(err){
   if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type))
-    return 'Sem conexão com o servidor. O modo 2 celulares precisa de internet para conectar.';
-  if (err.type === 'browser-incompatible') return 'Este navegador não suporta o modo 2 celulares.';
+    return 'Sem conexão com o servidor. O modo online precisa de internet para conectar.';
+  if (err.type === 'browser-incompatible') return 'Este navegador não suporta o modo online.';
   return 'Algo deu errado na conexão (' + err.type + ').';
 }
 function netError(msg, retry){
@@ -1018,12 +1190,26 @@ function leave(){
   location.href = location.pathname + (PARAMS.get('ps') ? '?ps=' + PARAMS.get('ps') : '');
 }
 
-function showLobby(aviso){
+// Tela do anfitrião: QR code, quem já entrou e (na pausa) quem caiu
+function showLobby(caidos){
   const url = inviteUrl(NET.code);
   const q = qrcode(0, 'M'); q.addData(url); q.make();
   const zap = 'https://wa.me/?text=' + encodeURIComponent('Bora jogar SOBRA? Entra na minha sala: ' + url);
+  const pausa = !!(caidos && caidos.length);
+  const pessoas = R ? G.names.map((n, i) => {
+      const g = NET.guests.find(x => x.seat === i);
+      return `<span class="${(g && !ligado(g)) || G.gone.has(i) ? 'off' : ''}">${esc(n)}</span>`;
+    }).join('')
+    : [NET.name, ...NET.guests.map(g => g.name)].map(n => `<span>${esc(n)}</span>`).join('')
+      + '<span class="free">vaga</span>'.repeat(Math.max(0, NET.max - 1 - NET.guests.length));
+  const ativos = Array.from({length: N}, (_, i) => i).filter(i => !G.gone.has(i)).length;
+  const sem = pausa && ativos - 1 >= 2
+    ? caidos.map(g => `<button class="btn sem" data-seat="${g.seat}">Seguir sem ${esc(g.name)}</button>`).join('') : '';
+  const comecar = !R && NET.guests.length >= 1 && NET.guests.length < NET.max - 1
+    ? `<button class="btn primary go">Começar com ${NET.guests.length + 1}</button>` : '';
   overlay(`<div class="panel">${LOGO}
-    <div class="muted">${aviso ? esc(aviso) : 'Peça para a outra pessoa apontar a câmera do celular para o código, ou envie o link.'}</div>
+    <div class="muted">${pausa ? `<b>${caidos.map(g => esc(g.name)).join(', ')}</b> caiu. A partida está pausada: é só abrir o link da sala de novo.`
+      : `Sala para ${NET.max} · peça para cada pessoa apontar a câmera para o código, ou envie o link.`}</div>
     <div class="qr">${q.createSvgTag({cellSize: 4, margin: 2, scalable: true})}</div>
     <div class="muted">Código da sala</div>
     <div class="code" id="roomCode">${esc(NET.code)}</div>
@@ -1031,27 +1217,44 @@ function showLobby(aviso){
       <a class="btn zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a>
       <button class="btn copy">Copiar link</button>
     </div>
-    <div class="waiting">Aguardando o outro jogador<span class="dots"></span></div>
-    <button class="btn leave">Cancelar</button></div>`, 'lobby');
+    <div class="players">${pessoas}</div>
+    <div class="waiting">${pausa ? 'Aguardando voltar' : 'Aguardando jogadores'}<span class="dots"></span></div>
+    ${comecar}${sem}
+    <button class="btn leave">${R ? 'Encerrar a sala' : 'Cancelar'}</button></div>`, 'lobby');
   $('#overlay .copy').onclick = async e => {
     try { await navigator.clipboard.writeText(url); e.target.textContent = 'Link copiado!'; }
     catch (err) { prompt('Copie o link:', url); }
   };
+  const go = $('#overlay .go'); if (go) go.onclick = startOnline;
+  document.querySelectorAll('#overlay .sem').forEach(b => b.onclick = () => seguirSem(+b.dataset.seat));
   $('#overlay .leave').onclick = leave;
 }
 
 // Batida de coração: os celulares trocam um sinal a cada 2 s.
-// Se o outro sumir por 8 s (fechou o jogo, apagou a tela, perdeu sinal), a conexão é dada como caída.
+// Se alguém sumir por 8 s (fechou o jogo, apagou a tela, perdeu sinal), a conexão é dada como caída.
 setInterval(() => {
-  if (!NET || !NET.conn || !NET.conn.open) return;
+  if (!NET) return;
+  const agora = Date.now();
+  if (NET.role === 'host'){
+    for (const g of NET.guests){
+      if (!ligado(g)) continue;
+      try { g.conn.send({t: 'ping'}); } catch (e) {}
+      if (agora - (g.last || agora) > 8000){ const c = g.conn; onGuestClose(c); try { c.close(); } catch (e) {} }
+    }
+    return;
+  }
+  if (!NET.conn || !NET.conn.open) return;
   try { NET.conn.send({t: 'ping'}); } catch (e) {}
-  if (Date.now() - (NET.last || Date.now()) > 8000){
+  if (agora - (NET.last || agora) > 8000){
     const c = NET.conn; NET.conn = null;
     try { c.close(); } catch (e) {}
     onDrop();
   }
 }, 2000);
-addEventListener('pagehide', () => { try { NET && NET.conn && NET.conn.close(); } catch (e) {} });
+addEventListener('pagehide', () => { try {
+  if (NET && NET.role === 'host') NET.guests.forEach(g => g.conn && g.conn.close());
+  else if (NET && NET.conn) NET.conn.close();
+} catch (e) {} });
 
 // Mantém a tela acesa durante a partida online (se a tela apagar, a conexão cai)
 let wake = null;
@@ -1084,9 +1287,10 @@ function start(){
       <b>Como jogar:</b> jogue uma carta do mesmo naipe, número ou símbolo. Quem zerar a mão primeiro vence.<br>
       <b>O caos:</b><br>
       • +2 e +4 acumulam em qualquer ordem<br>
-      • Inverter devolve o acúmulo<br>
-      • 20 cartas na mão = perde a rodada<br>
-      • TROCA troca as mãos inteiras<br>
+      • Inverter muda o sentido e devolve o acúmulo (a dois, você joga de novo)<br>
+      • CANCELADE! pula o próximo<br>
+      • TROCA: todo mundo passa a mão inteira para o próximo, no sentido do jogo (a dois, as mãos se trocam)<br>
+      • 20 cartas na mão = fora da rodada (a dois, perde)<br>
       • Com 2 cartas, aperte <b>SOBRA!</b> antes de jogar
     </div>`;
 
@@ -1102,11 +1306,11 @@ function start(){
     $('#toMesa').onclick = () => { location.href = location.pathname; };
   } else {
     overlay(`<div class="panel"><a class="backlink" href="./">← Todos os jogos</a>${LOGO}
-      <div class="muted">Jogo de cartas caótico para 2</div>
+      <div class="muted">Jogo de cartas caótico · 2 num celular, até 4 online</div>
       ${prefs}
       <div class="themes" role="tablist" aria-label="Modo">
         <button data-mode-pick="mesa" role="tab">📱 1 celular</button>
-        <button data-mode-pick="online" role="tab">📲 2 celulares</button>
+        <button data-mode-pick="online" role="tab">📲 Online</button>
       </div>
       <div class="stack" id="modeMesa">
         <div class="muted">Celular deitado na mesa entre os dois · funciona sem internet</div>
@@ -1117,6 +1321,12 @@ function start(){
       <div class="stack" id="modeOnline" hidden>
         <div class="muted">Cada um no seu celular · precisa de internet só para conectar</div>
         <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
+        <div class="muted">Quantas pessoas?</div>
+        <div class="themes" role="radiogroup" aria-label="Quantas pessoas">
+          <button data-max-pick="2" role="radio">2</button>
+          <button data-max-pick="3" role="radio">3</button>
+          <button data-max-pick="4" role="radio">4</button>
+        </div>
         <button class="btn primary" id="createBtn">Criar sala</button>
         <div class="or">ou entre com um código</div>
         <div class="row">
@@ -1135,13 +1345,21 @@ function start(){
     pickMode(modo);
     $('#startBtn').onclick = () => {
       SFX.unlock();
-      MODE = 'mesa';
+      MODE = 'mesa'; N = 2;
       G.names = [$('#n1').value.trim() || 'Jogador de baixo', $('#n2').value.trim() || 'Jogador de cima'];
-      G.score = [0,0]; G.starter = 0;
+      G.score = [0,0]; G.starter = 0; G.gone = new Set();
       newRound();
     };
     const meuNome = () => { const n = $('#myName').value.trim() || 'Jogador'; try { localStorage.setItem('sobra-nome', n); } catch (e) {} return n; };
-    $('#createBtn').onclick = () => { SFX.unlock(); createRoom(meuNome()); };
+    let max = 2; try { max = +localStorage.getItem('sobra-max') || 2; } catch (e) {}
+    const pickMax = v => {
+      max = v;
+      document.querySelectorAll('[data-max-pick]').forEach(b => { const on = +b.dataset.maxPick === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+      try { localStorage.setItem('sobra-max', v); } catch (e) {}
+    };
+    document.querySelectorAll('[data-max-pick]').forEach(b => b.onclick = () => pickMax(+b.dataset.maxPick));
+    pickMax([2, 3, 4].includes(max) ? max : 2);
+    $('#createBtn').onclick = () => { SFX.unlock(); createRoom(meuNome(), max); };
     $('#codeIn').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
     $('#enterBtn').onclick = () => {
       const c = $('#codeIn').value;
