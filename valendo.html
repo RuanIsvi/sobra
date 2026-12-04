@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16121f">
 <title>VALENDO!</title>
-<meta name="description" content="Letra + tema contra o relógio, para 2. O outro julga se valeu.">
+<meta name="description" content="Letra + tema contra o relógio, para 2 (o outro julga se valeu) ou em turma num celular só.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -123,6 +123,25 @@ table.score .pen{color:var(--bad)}
 .winner{font-size:26px}
 .totais{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .totais span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;font-variant-numeric:tabular-nums}
+/* modo turma */
+.app.turma .side.top{display:none}
+.app.turma{grid-template-rows:minmax(0,1fr) auto}
+.app.turma .side.bottom{overflow-y:auto;max-height:58vh}
+.tlist{display:grid;grid-template-columns:1fr;gap:6px}
+.tlist.two{grid-template-columns:1fr 1fr}
+.trow{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:5px 5px 5px 12px;min-width:0}
+.trow .nm{font-weight:800;font-size:15px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trow .pts{font-weight:900;font-size:19px;font-variant-numeric:tabular-nums}
+.trow .plus{background:var(--ok);color:#fff;font-weight:900;font-size:22px;width:50px;height:42px;flex:none}
+.trow.top1{border-color:var(--warn)}
+.trow.bump{animation:bump .4s}
+@keyframes bump{40%{transform:scale(1.04)}}
+.tools{display:flex;gap:8px}
+.tools > *{flex:1;padding:10px 6px;font-size:14px}
+.names{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.names button{padding:6px 10px;border-radius:999px;font-size:14px;font-weight:700;background:var(--panel);border:1px solid var(--line)}
+.names button::after{content:' ✕';color:var(--muted)}
+table.score td.n{text-align:left}
 @media (prefers-reduced-motion:reduce){.go-btn,.ring.hurry,.letter.pop,.shake,.center{animation:none;transition:none}#pop span.on{animation:none;opacity:1}}
 </style>
 </head>
@@ -315,6 +334,7 @@ function renderSide(p){
 
 let lastTurnShown = -1;
 function render(){
+  if (MODE === 'turma' && T) return renderTurma();
   if (!S) return;
   $('#app').classList.toggle('online', online());
   for (let p = 0; p < N; p++) renderSide(p);
@@ -460,9 +480,111 @@ const SFX = (() => {
   };
 })();
 
+// ---------- Modo turma: um celular, todo mundo responde ----------
+// Aparecem a letra e o tema para todos; quem falar uma resposta válida primeiro ganha ponto no "+".
+let T = null, tStart = 0;
+const tElapsed = () => Math.min((performance.now() - tStart) / 1000, LIMITE);
+function turmaStart(names){
+  T = {names, pts: names.map(() => 0), phase: 'ready', letter: null, theme: null, used: [], hist: [], last: null, bump: -1, n: 0};
+  MODE = 'turma'; S = null;
+  hideOverlay(); keepAwake(); render();
+}
+function turmaSortear(){
+  let l; do { l = LETRAS[Math.floor(Math.random() * LETRAS.length)]; } while (l === T.letter);
+  let livres = TEMAS.filter(t => !T.used.includes(t));
+  if (!livres.length){ T.used = []; livres = TEMAS.slice(); }
+  T.theme = livres[Math.floor(Math.random() * livres.length)];
+  T.used.push(T.theme); T.letter = l;
+  T.phase = 'running'; T.last = null; T.n++; tStart = performance.now();
+}
+function turmaAct(a, p){
+  if (!T) return;
+  if (a === 'go' && T.phase === 'ready'){ turmaSortear(); SFX.go(); }
+  else if (a === 'skip' && T.phase === 'running'){ turmaSortear(); SFX.pass(); pop('PULOU', '#ffb020'); }
+  else if (a === 'plus' && T.phase === 'running'){
+    p = +p; const t = Math.round(tElapsed() * 10) / 10;
+    T.pts[p]++; T.hist.push(p); T.bump = p;
+    T.last = {p, t}; T.phase = 'ready';
+    SFX.ok(); pop(`+1 ${T.names[p]}!`, '#1fbf6a'); burst(innerWidth / 2, innerHeight / 3, 50, 1.4);
+  }
+  else if (a === 'undo'){ const q = T.hist.pop(); if (q === undefined) return; T.pts[q]--; T.bump = -1; if (T.last && T.last.p === q) T.last = null; SFX.pass(); }
+  else if (a === 'end') return turmaEnd();
+  else return;
+  render();
+  T.bump = -1;
+}
+function turmaTimeUp(){
+  if (!T || T.phase !== 'running') return;
+  T.phase = 'ready'; T.last = {p: -1, t: LIMITE};
+  SFX.timeout(); pop('TEMPO!', '#ff4d4d'); shake();
+  render();
+}
+function renderTurma(){
+  $('#app').classList.add('turma'); $('#app').classList.remove('online');
+  $('#center').classList.remove('flip');
+  const run = T.phase === 'running';
+  $('#status').textContent = `👥 Turma · ${T.names.length} pessoas${T.n ? ` · rodada ${T.n}` : ''}`;
+  const L = $('#letter');
+  if (T.letter){
+    L.classList.remove('idle'); L.innerHTML = `<span>${esc(T.letter)}</span>`; $('#theme').textContent = T.theme;
+    if (run && T.n !== lastTurnShown){ L.classList.remove('pop'); void L.offsetWidth; L.classList.add('pop'); lastTurnShown = T.n; }
+  } else { L.classList.add('idle'); L.innerHTML = '<span>?</span>'; $('#theme').textContent = 'Toque em VALENDO! e todo mundo responde'; }
+  const R = $('#result'); R.className = 'result';
+  if (!run && T.last){
+    if (T.last.p >= 0){ R.textContent = `✅ ${T.names[T.last.p]} · ${fmt(T.last.t)}`; R.classList.add('ok'); }
+    else { R.textContent = '⏱️ Ninguém respondeu'; R.classList.add('pen'); }
+  } else R.textContent = run ? 'Quem falar primeiro ganha o +' : '';
+  const max = Math.max(...T.pts);
+  const rows = T.names.map((nome, i) => `<div class="trow ${max > 0 && T.pts[i] === max ? 'top1' : ''} ${T.bump === i ? 'bump' : ''}">
+      <span class="nm">${esc(nome)}</span><span class="pts">${T.pts[i]}</span>
+      <button class="plus" data-act="plus" data-p="${i}" ${run ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button></div>`).join('');
+  $('#side0').className = 'side bottom';
+  $('#side0').innerHTML = `
+    <div class="ctrl">${run ? `<button class="big pass-btn" data-act="skip">⏭️ Pular (nova letra)</button>`
+                            : `<button class="big go-btn" data-act="go">VALENDO! ▶</button>`}</div>
+    <div class="tlist ${T.names.length > 5 ? 'two' : ''}">${rows}</div>
+    <div class="tools">
+      <button class="btn" data-act="undo" ${T.hist.length ? '' : 'disabled'}>↩️ Desfazer</button>
+      <button class="btn" data-act="end">🏁 Encerrar</button>
+    </div>`;
+  drawTurmaClock();
+}
+function drawTurmaClock(){
+  const ring = $('#ring'), run = T.phase === 'running';
+  const t = run ? tElapsed() : (T.last ? T.last.t : 0), rest = Math.max(LIMITE - t, 0);
+  ring.style.setProperty('--p', (t / LIMITE).toFixed(4));
+  ring.classList.toggle('hurry', run && rest <= 5);
+  $('#clock').textContent = run ? Math.ceil(rest) : LIMITE;
+  if (run){
+    const sec = Math.ceil(rest);
+    if (sec <= 5 && sec > 0 && sec !== lastTick){ lastTick = sec; SFX.tick(); }
+    if (rest <= 0) turmaTimeUp();
+  } else lastTick = null;
+}
+(function loopT(){ if (MODE === 'turma' && T && T.phase === 'running') drawTurmaClock(); requestAnimationFrame(loopT); })();
+function turmaEnd(){
+  const ordem = T.names.map((n, i) => [n, T.pts[i]]).sort((a, b) => b[1] - a[1]);
+  const top = ordem[0][1], lideres = ordem.filter(x => x[1] === top && top > 0).map(x => x[0]);
+  const medalha = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}º`;
+  let pos = 0;
+  const rows = ordem.map((x, i) => { if (i && x[1] < ordem[i - 1][1]) pos = i; return `<tr><td>${medalha(pos)}</td><td class="n">${esc(x[0])}</td><td>${x[1]}</td></tr>`; }).join('');
+  if (T.phase === 'running'){ T.phase = 'ready'; T.last = null; }
+  if (top > 0){ confetti(); SFX.win(); }
+  overlay(`<div class="panel">${LOGO}
+    <div class="winner">${!lideres.length ? 'Ninguém pontuou 😅' : lideres.length > 1 ? `Empate: <b>${lideres.map(esc).join(' e ')}</b> 🤝` : `<b>${esc(lideres[0])}</b> venceu! 🏆`}</div>
+    <table class="score"><tr><th></th><th class="n">Quem</th><th>Pontos</th></tr>${rows}</table>
+    <button class="btn primary back">Continuar jogando</button>
+    <button class="btn again">Zerar e jogar de novo</button>
+    <button class="btn leave">Menu de jogos</button></div>`, 'end');
+  $('#overlay .back').onclick = () => { hideOverlay(); render(); };
+  $('#overlay .again').onclick = () => turmaStart(T.names);
+  $('#overlay .leave').onclick = () => leave(true);
+}
+
 // ---------- Eventos ----------
 for (const dom of [0, 1]){
   $(`#side${dom}`).addEventListener('click', e => {
+    if (MODE === 'turma'){ const b = e.target.closest('[data-act]'); if (b && !b.disabled) turmaAct(b.dataset.act, b.dataset.p); return; }
     if (!S) return;
     const p = sideP(dom);
     if (online() && p !== ME) return;
@@ -717,6 +839,13 @@ function start(){
       <div class="themes" role="tablist" aria-label="Modo">
         <button data-mode-pick="mesa" role="tab">📱 1 celular</button>
         <button data-mode-pick="online" role="tab">📲 2 celulares</button>
+        <button data-mode-pick="turma" role="tab">👥 Turma</button>
+      </div>
+      <div class="stack" id="modeTurma" hidden>
+        <div class="muted">Um celular só, no meio da roda · aparecem a letra e o tema para todos; quem falar uma resposta válida primeiro ganha ponto no <b>+</b>. ${LIMITE} s por rodada.</div>
+        <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
+        <div class="names" id="tNames"></div>
+        <button class="btn primary" id="tStart">Começar</button>
       </div>
       <div class="stack" id="modeMesa">
         <div class="muted">Celular deitado na mesa entre os dois · funciona sem internet</div>
@@ -733,11 +862,32 @@ function start(){
       </div>
       ${regras}</div>`, 'start');
     const pickMode = m => {
-      $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online';
+      $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online'; $('#modeTurma').hidden = m !== 'turma';
       document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('on', b.dataset.modePick === m));
-      try { localStorage.setItem('sobra-modo', m); } catch (e) {}
+      $('.rules').hidden = m === 'turma';
+      try { if (m === 'turma') localStorage.setItem('valendo-modo', 'turma'); else { localStorage.removeItem('valendo-modo'); localStorage.setItem('sobra-modo', m); } } catch (e) {}
     };
-    let modo = 'mesa'; try { modo = localStorage.getItem('sobra-modo') === 'online' ? 'online' : 'mesa'; } catch (e) {}
+    let modo = 'mesa'; try { modo = localStorage.getItem('valendo-modo') === 'turma' ? 'turma' : localStorage.getItem('sobra-modo') === 'online' ? 'online' : 'mesa'; } catch (e) {}
+    // nomes da turma (os mesmos do Quem é você?, lembrados para a próxima vez)
+    let turma = [];
+    try { turma = JSON.parse(localStorage.getItem('quem-turma') || '[]').filter(x => typeof x === 'string').slice(0, 12); } catch (e) {}
+    const paintTurma = () => {
+      $('#tNames').innerHTML = turma.map((n, i) => `<button data-del="${i}" aria-label="Tirar ${esc(n)}">${esc(n)}</button>`).join('')
+        || '<span class="muted">Adicione pelo menos 2 pessoas</span>';
+      $('#tStart').disabled = turma.length < 2;
+      $('#tStart').textContent = turma.length >= 2 ? `Começar com ${turma.length}` : 'Começar';
+      try { localStorage.setItem('quem-turma', JSON.stringify(turma)); } catch (e) {}
+    };
+    const addTurma = () => {
+      const n = $('#tName').value.trim().slice(0, 14);
+      if (n && turma.length < 12 && !turma.some(x => x.toLowerCase() === n.toLowerCase())) turma.push(n);
+      $('#tName').value = ''; $('#tName').focus(); paintTurma();
+    };
+    $('#tAdd').onclick = addTurma;
+    $('#tName').onkeydown = e => { if (e.key === 'Enter') addTurma(); };
+    $('#tNames').onclick = e => { const b = e.target.closest('[data-del]'); if (b){ turma.splice(+b.dataset.del, 1); paintTurma(); } };
+    $('#tStart').onclick = () => { if (turma.length >= 2){ SFX.unlock(); turmaStart(turma.slice()); } };
+    paintTurma();
     document.querySelectorAll('[data-mode-pick]').forEach(b => b.onclick = () => pickMode(b.dataset.modePick));
     pickMode(modo);
     $('#startBtn').onclick = () => {
