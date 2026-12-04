@@ -918,5 +918,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 </script>
+<script>window.ptrOk = () => OV === 'start'; window.ptrScroller = () => document.getElementById('overlay');</script>
+<script src="ptr.js"></script>
 </body>
 </html>

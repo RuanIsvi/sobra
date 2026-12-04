@@ -1,6 +1,6 @@
 // Service worker do SOBRA: guarda o jogo no celular para funcionar sem internet.
 // Ao publicar uma versão nova, mude o número em VERSAO para os celulares baixarem a atualização.
-const VERSAO = 'sobra-v19';
+const VERSAO = 'sobra-v20';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -15,7 +15,8 @@ const ARQUIVOS = [
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
   './vendor/peerjs.min.js',
-  './vendor/qrcode.js'
+  './vendor/qrcode.js',
+  './ptr.js'
 ];
 
 self.addEventListener('install', e => {
