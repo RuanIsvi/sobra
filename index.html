@@ -95,21 +95,22 @@ function setTheme(t){
   try { localStorage.setItem('sobra-tema', t); } catch (e) {}
 }
 document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => setTheme(b.dataset.themePick));
-// Atalho escondido: 3 toques rápidos no logo abrem o QBAFO (que tem aviso +18, data de nascimento e senha)
+// Atalho escondido: segurar o logo por 3 s abre o QBAFO (que tem aviso +18, data de nascimento e senha)
 (function(){
   const logo = document.querySelector('.brand img');
-  let toques = 0, timer = null;
-  logo.addEventListener('click', () => {
-    toques++;
-    clearTimeout(timer);
-    if (toques >= 3){
-      toques = 0;
-      try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+  let timer = null, x0 = 0, y0 = 0;
+  const cancelar = () => { clearTimeout(timer); timer = null; };
+  logo.addEventListener('pointerdown', e => {
+    cancelar(); x0 = e.clientX; y0 = e.clientY;
+    timer = setTimeout(() => {
+      timer = null;
+      try { navigator.vibrate && navigator.vibrate(40); } catch (err) {}
       location.href = 'https://ruanisvi.github.io/qbafo/';
-      return;
-    }
-    timer = setTimeout(() => { toques = 0; }, 700);
+    }, 3000);
   });
+  logo.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 15) cancelar(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => logo.addEventListener(ev, cancelar));
+  logo.addEventListener('contextmenu', e => e.preventDefault());   // sem menu de "salvar imagem" ao segurar
 })();
 setTheme(currentTheme());
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
