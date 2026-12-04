@@ -138,6 +138,15 @@ table.score .pen{color:var(--bad)}
 @keyframes bump{40%{transform:scale(1.04)}}
 .tools{display:flex;gap:8px}
 .tools > *{flex:1;padding:10px 6px;font-size:14px}
+.trow.judge{opacity:.75;border-style:dashed}
+.trow .jtag{width:50px;height:42px;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;text-transform:uppercase;color:var(--muted)}
+.trow small{font-weight:700;color:var(--muted);font-size:12px}
+.trow.off{opacity:.5}
+.wait-msg{flex:1;text-align:center;font-weight:800;font-size:17px;padding:16px 8px;border-radius:16px;background:var(--panel);border:1px dashed var(--line)}
+.lbl{font-size:13px;font-weight:800;color:var(--muted);text-align:left;margin-bottom:-6px}
+.plist{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.plist span{padding:6px 10px;border-radius:999px;font-size:14px;font-weight:700;background:var(--panel);border:1px solid var(--line)}
+.plist span.off{color:var(--muted)}
 .names{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .names button{padding:6px 10px;border-radius:999px;font-size:14px;font-weight:700;background:var(--panel);border:1px solid var(--line)}
 .names button::after{content:' ✕';color:var(--muted)}
@@ -202,7 +211,8 @@ const flipView = () => !online() && S && S.cur === 1;
 const elapsed = () => Math.min((performance.now() - startT) / 1000, LIMITE);
 
 // ---------- Efeitos sincronizados ----------
-const FXFN = {pop: (t, c) => pop(t, c), sfx: (k, a) => SFX[k](a), confetti: () => confetti(), shake: () => shake()};
+const FXFN = {pop: (t, c) => pop(t, c), sfx: (k, a) => SFX[k](a), confetti: () => confetti(), shake: () => shake(),
+              burst: () => burst(innerWidth / 2, innerHeight / 3, 50, 1.4)};
 function fx(name, ...args){
   try { FXFN[name](...args); } catch (e) {}
   if (NET && NET.role === 'host') NET.out.push([name, ...args]);
@@ -335,7 +345,7 @@ function renderSide(p){
 
 let lastTurnShown = -1;
 function render(){
-  if (MODE === 'turma' && T) return renderTurma();
+  if (MODE === 'turma' && V) return renderTurma();
   if (!S) return;
   $('#app').classList.toggle('online', online());
   for (let p = 0; p < N; p++) renderSide(p);
@@ -481,15 +491,32 @@ const SFX = (() => {
   };
 })();
 
-// ---------- Modo turma: um celular, todo mundo responde ----------
+// ---------- Modo turma: todo mundo responde ----------
 // Aparecem a letra e o tema para todos; quem falar uma resposta válida primeiro ganha ponto no "+".
-let T = null, tStart = 0;
+// Neste celular: quem segura o celular dá os pontos.
+// Sala online: cada um no seu celular; um juiz por rodada (não joga nela) solta a letra e dá o "+".
+// O juiz passa para o próximo da lista quando a rodada acaba (ponto ou tempo esgotado).
+const TMIN_ON = 3, TMAX = 12;
+let T = null, V = null, TO = null, TME = 0, tStart = 0;
+const tOn = () => !!TO;
+const tHost = () => !TO || TO.role === 'host';
 const tElapsed = () => Math.min((performance.now() - tStart) / 1000, LIMITE);
-function turmaStart(names){
-  T = {names, pts: names.map(() => 0), phase: 'ready', letter: null, theme: null, used: [], hist: [], last: null, bump: -1, n: 0};
-  MODE = 'turma'; S = null;
-  hideOverlay(); keepAwake(); render();
+function turmaNova(names){
+  T = {names, pts: names.map(() => 0), on: names.map(() => true), keys: names.map((_, i) => i ? null : 'host'),
+       phase: 'ready', letter: null, theme: null, used: [], hist: [], last: null, bump: -1, n: 0, j: 0,
+       started: true, ended: false};
 }
+function turmaStart(names){
+  turmaNova(names);
+  MODE = 'turma'; S = null; TME = 0;
+  hideOverlay(); keepAwake(); tUpdate();
+}
+function tProx(j){
+  const n = T.names.length;
+  for (let k = 1; k <= n; k++){ const x = (j + k) % n; if (T.on[x]) return x; }
+  return j;
+}
+function tConectados(){ return T.on.filter(Boolean).length; }
 function turmaSortear(){
   let l; do { l = LETRAS[Math.floor(Math.random() * LETRAS.length)]; } while (l === T.letter);
   let livres = TEMAS.filter(t => !T.used.includes(t));
@@ -498,94 +525,179 @@ function turmaSortear(){
   T.used.push(T.theme); T.letter = l;
   T.phase = 'running'; T.last = null; T.n++; tStart = performance.now();
 }
-function turmaAct(a, p){
+// efeitos que, no online, tocam em todos os celulares
+function tfx(name, ...args){
+  try { FXFN[name](...args); } catch (e) {}
+  if (TO && TO.role === 'host') TO.out.push([name, ...args]);
+}
+// p = quem tocou (no online, o índice do jogador; neste celular, qualquer um pode tudo)
+function turmaAct(a, x, p){
   if (!T) return;
-  if (a === 'go' && T.phase === 'ready'){ turmaSortear(); SFX.go(); }
-  else if (a === 'skip' && T.phase === 'running'){ turmaSortear(); SFX.pass(); pop('PULOU', '#ffb020'); }
-  else if (a === 'plus' && T.phase === 'running'){
-    p = +p; const t = Math.round(tElapsed() * 10) / 10;
-    T.pts[p]++; T.hist.push(p); T.bump = p;
-    T.last = {p, t}; T.phase = 'ready';
-    SFX.ok(); pop(`+1 ${T.names[p]}!`, '#1fbf6a'); burst(innerWidth / 2, innerHeight / 3, 50, 1.4);
-  }
-  else if (a === 'undo'){ const q = T.hist.pop(); if (q === undefined) return; T.pts[q]--; T.bump = -1; if (T.last && T.last.p === q) T.last = null; SFX.pass(); }
-  else if (a === 'end') return turmaEnd();
-  else return;
-  render();
+  const host = !tOn() || p === 0;
+  const juiz = !tOn() || p === T.j;
   T.bump = -1;
+  if (a === 'start' && host && !T.started && tConectados() >= TMIN_ON){
+    T.started = true; T.j = T.on[0] ? 0 : tProx(0); if (OV === 'lobby') hideOverlay();
+    tfx('sfx', 'join');
+  }
+  else if (!T.started) return;
+  else if (a === 'go' && juiz && T.phase === 'ready' && !T.ended){ turmaSortear(); tfx('sfx', 'go'); }
+  else if (a === 'skip' && juiz && T.phase === 'running'){ turmaSortear(); tfx('sfx', 'pass'); tfx('pop', 'PULOU', '#ffb020'); }
+  else if (a === 'plus' && juiz && T.phase === 'running'){
+    x = +x;
+    if (!(x >= 0 && x < T.names.length) || (tOn() && x === T.j)) return;
+    const t = Math.round(tElapsed() * 10) / 10;
+    T.pts[x]++; T.hist.push({p: x, j: T.j}); T.bump = x;
+    T.last = {p: x, t}; T.phase = 'ready';
+    if (tOn()) T.j = tProx(T.j);
+    tfx('sfx', 'ok'); tfx('pop', `+1 ${T.names[x]}!`, '#1fbf6a'); tfx('burst');
+  }
+  else if (a === 'undo' && (juiz || host) && T.phase === 'ready' && (!tOn() || (T.last && T.last.p >= 0))){
+    const h = T.hist.pop(); if (!h) return;
+    T.pts[h.p]--; if (T.last && T.last.p === h.p) T.last = null;
+    if (tOn()) T.j = T.on[h.j] ? h.j : tProx(h.j);
+    tfx('sfx', 'pass');
+  }
+  else if (a === 'end' && host && !T.ended){
+    if (T.phase === 'running'){ T.phase = 'ready'; T.last = null; }
+    T.ended = true;
+    if (Math.max(...T.pts) > 0){ tfx('confetti'); tfx('sfx', 'win'); }
+  }
+  else if (a === 'continue' && host) T.ended = false;
+  else if (a === 'again' && host){
+    T.pts = T.pts.map(() => 0); T.hist = []; T.last = null; T.letter = null; T.phase = 'ready'; T.n = 0; T.ended = false;
+    T.j = T.on[0] ? 0 : tProx(0);
+  }
+  else return;
+  tUpdate();
 }
 function turmaTimeUp(){
   if (!T || T.phase !== 'running') return;
-  T.phase = 'ready'; T.last = {p: -1, t: LIMITE};
-  SFX.timeout(); pop('TEMPO!', '#ff4d4d'); shake();
+  T.phase = 'ready'; T.last = {p: -1, t: LIMITE}; T.bump = -1;
+  if (tOn()) T.j = tProx(T.j);
+  tfx('sfx', 'timeout'); tfx('pop', 'TEMPO!', '#ff4d4d'); tfx('shake');
+  tUpdate();
+}
+function tView(i){
+  return {names: T.names, pts: T.pts, on: T.on, phase: T.phase, letter: T.letter, theme: T.theme, last: T.last,
+          n: T.n, j: T.j, nh: T.hist.length, started: T.started, ended: T.ended, bump: T.bump,
+          code: TO ? TO.code : '', el: T.phase === 'running' ? tElapsed() : 0, me: i};
+}
+function tUpdate(){
+  if (TO) tSync();
+  V = tView(TME);
   render();
 }
+function tDispatch(a, x){
+  if (TO && TO.role === 'guest') TO.send({t: 'act', a, x});
+  else turmaAct(a, x, TME);
+}
+
 function renderTurma(){
+  if (tOn() && !V.started){ if (tHost()) tRefreshLobby(); else tShowWait(); return; }
+  if (V.ended){ if (OV !== 'end') turmaEnd(); else { const e = $('#endBox'); if (e) e.innerHTML = tPlacar(); } }
+  else if (OV === 'end' || OV === 'wait' || (OV === 'lobby' && !tHost())) hideOverlay();
+  if (OV === 'lobby') tRefreshLobby();
   $('#app').classList.add('turma'); $('#app').classList.remove('online');
   $('#center').classList.remove('flip');
-  const run = T.phase === 'running';
-  $('#status').textContent = `👥 Turma · ${T.names.length} pessoas${T.n ? ` · rodada ${T.n}` : ''}`;
+  const run = V.phase === 'running', on = tOn(), j = V.j;
+  const souJuiz = !on || TME === j, host = tHost();
+  $('#status').textContent = on
+    ? `👥 ${V.n ? `Rodada ${V.n} · ` : ''}⚖️ juiz: ${V.names[j]} · sala ${V.code}`
+    : `👥 Turma · ${V.names.length} pessoas${V.n ? ` · rodada ${V.n}` : ''}`;
   const L = $('#letter');
-  if (T.letter){
-    L.classList.remove('idle'); L.innerHTML = `<span>${esc(T.letter)}</span>`; $('#theme').textContent = T.theme;
-    if (run && T.n !== lastTurnShown){ L.classList.remove('pop'); void L.offsetWidth; L.classList.add('pop'); lastTurnShown = T.n; }
-  } else { L.classList.add('idle'); L.innerHTML = '<span>?</span>'; $('#theme').textContent = 'Toque em VALENDO! e todo mundo responde'; }
+  if (V.letter){
+    L.classList.remove('idle'); L.innerHTML = `<span>${esc(V.letter)}</span>`; $('#theme').textContent = V.theme;
+    if (run && V.n !== lastTurnShown){ L.classList.remove('pop'); void L.offsetWidth; L.classList.add('pop'); lastTurnShown = V.n; }
+  } else {
+    L.classList.add('idle'); L.innerHTML = '<span>?</span>';
+    $('#theme').textContent = !on ? 'Toque em VALENDO! e todo mundo responde'
+      : souJuiz ? 'Você é o juiz: toque em VALENDO! para soltar a letra' : `${V.names[j]} vai soltar a letra`;
+  }
   const R = $('#result'); R.className = 'result';
-  if (!run && T.last){
-    if (T.last.p >= 0){ R.textContent = `✅ ${T.names[T.last.p]} · ${fmt(T.last.t)}`; R.classList.add('ok'); }
+  if (!run && V.last){
+    if (V.last.p >= 0){ R.textContent = `✅ ${V.names[V.last.p]} · ${fmt(V.last.t)}`; R.classList.add('ok'); }
     else { R.textContent = '⏱️ Ninguém respondeu'; R.classList.add('pen'); }
-  } else R.textContent = run ? 'Quem falar primeiro ganha o +' : '';
-  const max = Math.max(...T.pts);
-  const rows = T.names.map((nome, i) => `<div class="trow ${max > 0 && T.pts[i] === max ? 'top1' : ''} ${T.bump === i ? 'bump' : ''}">
-      <span class="nm">${esc(nome)}</span><span class="pts">${T.pts[i]}</span>
-      <button class="plus" data-act="plus" data-p="${i}" ${run ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button></div>`).join('');
+  } else R.textContent = !run ? '' : on && souJuiz ? 'Toque no + de quem falar primeiro' : 'Quem falar primeiro ganha o +';
+  const max = Math.max(...V.pts);
+  const rows = V.names.map((nome, i) => {
+    const off = on && !V.on[i], ehJuiz = on && i === j;
+    const lado = ehJuiz ? '<span class="jtag">juiz</span>'
+      : souJuiz ? `<button class="plus" data-act="plus" data-p="${i}" ${run && !off ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button>` : '';
+    return `<div class="trow ${max > 0 && V.pts[i] === max ? 'top1' : ''} ${V.bump === i ? 'bump' : ''} ${ehJuiz ? 'judge' : ''} ${off ? 'off' : ''}">
+      <span class="nm">${ehJuiz ? '⚖️ ' : ''}${esc(nome)}${on && i === TME ? ' <small>(você)</small>' : ''}${off ? ' <small>📴</small>' : ''}</span><span class="pts">${V.pts[i]}</span>${lado}</div>`;
+  }).join('');
+  let ctrl;
+  if (souJuiz) ctrl = run ? `<button class="big pass-btn" data-act="skip">⏭️ Pular (nova letra)</button>`
+                          : (V.ended ? '' : `<button class="big go-btn" data-act="go">VALENDO! ▶</button>`);
+  else ctrl = `<div class="wait-msg">${run ? '🗣️ Fale sua resposta na chamada!' : `Esperando ${esc(V.names[j])} soltar a letra<span class="dots"></span>`}</div>`;
+  const tools = [];
+  if (souJuiz || host) tools.push(`<button class="btn" data-act="undo" ${V.nh && !run && (!on || (V.last && V.last.p >= 0)) ? '' : 'disabled'}>↩️ Desfazer</button>`);
+  if (on && host) tools.push('<button class="btn" data-act="invite">➕ Convidar</button>');
+  if (host) tools.push('<button class="btn" data-act="end">🏁 Encerrar</button>');
+  else tools.push('<button class="btn" data-act="leave">🚪 Sair</button>');
   $('#side0').className = 'side bottom';
-  $('#side0').innerHTML = `
-    <div class="ctrl">${run ? `<button class="big pass-btn" data-act="skip">⏭️ Pular (nova letra)</button>`
-                            : `<button class="big go-btn" data-act="go">VALENDO! ▶</button>`}</div>
-    <div class="tlist ${T.names.length > 5 ? 'two' : ''}">${rows}</div>
-    <div class="tools">
-      <button class="btn" data-act="undo" ${T.hist.length ? '' : 'disabled'}>↩️ Desfazer</button>
-      <button class="btn" data-act="end">🏁 Encerrar</button>
-    </div>`;
+  $('#side0').innerHTML = `<div class="ctrl">${ctrl}</div>
+    <div class="tlist ${V.names.length > 5 ? 'two' : ''}">${rows}</div>
+    <div class="tools">${tools.join('')}</div>`;
   drawTurmaClock();
 }
 function drawTurmaClock(){
-  const ring = $('#ring'), run = T.phase === 'running';
-  const t = run ? tElapsed() : (T.last ? T.last.t : 0), rest = Math.max(LIMITE - t, 0);
+  if (!V) return;
+  const ring = $('#ring'), run = V.phase === 'running';
+  const t = run ? tElapsed() : (V.last ? V.last.t : 0), rest = Math.max(LIMITE - t, 0);
   ring.style.setProperty('--p', (t / LIMITE).toFixed(4));
   ring.classList.toggle('hurry', run && rest <= 5);
   $('#clock').textContent = run ? Math.ceil(rest) : LIMITE;
   if (run){
     const sec = Math.ceil(rest);
     if (sec <= 5 && sec > 0 && sec !== lastTick){ lastTick = sec; SFX.tick(); }
-    if (rest <= 0) turmaTimeUp();
+    if (rest <= 0 && tHost()) turmaTimeUp();
   } else lastTick = null;
 }
-(function loopT(){ if (MODE === 'turma' && T && T.phase === 'running') drawTurmaClock(); requestAnimationFrame(loopT); })();
-function turmaEnd(){
-  const ordem = T.names.map((n, i) => [n, T.pts[i]]).sort((a, b) => b[1] - a[1]);
+(function loopT(){ if (MODE === 'turma' && V && V.phase === 'running') drawTurmaClock(); requestAnimationFrame(loopT); })();
+function tPlacar(){
+  const ordem = V.names.map((n, i) => [n, V.pts[i]]).sort((a, b) => b[1] - a[1]);
   const top = ordem[0][1], lideres = ordem.filter(x => x[1] === top && top > 0).map(x => x[0]);
   const medalha = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}º`;
   let pos = 0;
   const rows = ordem.map((x, i) => { if (i && x[1] < ordem[i - 1][1]) pos = i; return `<tr><td>${medalha(pos)}</td><td class="n">${esc(x[0])}</td><td>${x[1]}</td></tr>`; }).join('');
-  if (T.phase === 'running'){ T.phase = 'ready'; T.last = null; }
-  if (top > 0){ confetti(); SFX.win(); }
-  overlay(`<div class="panel">${LOGO}
-    <div class="winner">${!lideres.length ? 'Ninguém pontuou 😅' : lideres.length > 1 ? `Empate: <b>${lideres.map(esc).join(' e ')}</b> 🤝` : `<b>${esc(lideres[0])}</b> venceu! 🏆`}</div>
-    <table class="score"><tr><th></th><th class="n">Quem</th><th>Pontos</th></tr>${rows}</table>
-    <button class="btn primary back">Continuar jogando</button>
-    <button class="btn again">Zerar e jogar de novo</button>
-    <button class="btn leave">Menu de jogos</button></div>`, 'end');
-  $('#overlay .back').onclick = () => { hideOverlay(); render(); };
-  $('#overlay .again').onclick = () => turmaStart(T.names);
-  $('#overlay .leave').onclick = () => leave(true);
+  return `<div class="winner">${!lideres.length ? 'Ninguém pontuou 😅' : lideres.length > 1 ? `Empate: <b>${lideres.map(esc).join(' e ')}</b> 🤝` : `<b>${esc(lideres[0])}</b> venceu! 🏆`}</div>
+    <table class="score"><tr><th></th><th class="n">Quem</th><th>Pontos</th></tr>${rows}</table>`;
 }
+function turmaEnd(){
+  const botoes = tHost()
+    ? `<button class="btn primary back">Continuar jogando</button>
+       <button class="btn again">Zerar e jogar de novo</button>
+       <button class="btn leave">${tOn() ? 'Fechar a sala' : 'Menu de jogos'}</button>`
+    : `<div class="muted">Esperando ${esc(V.names[0])} decidir se continua<span class="dots"></span></div>
+       <button class="btn leave">Sair da sala</button>`;
+  overlay(`<div class="panel">${LOGO}<div id="endBox">${tPlacar()}</div>${botoes}</div>`, 'end');
+  const b = $('#overlay .back'), a = $('#overlay .again');
+  if (b) b.onclick = () => tDispatch('continue');
+  if (a) a.onclick = () => tDispatch('again');
+  $('#overlay .leave').onclick = () => tLeave(!tOn());
+}
+function tConfirmarSaida(){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Sair da sala?</div>
+    <div class="muted">Se mudar de ideia, abra o link de novo: seus pontos continuam guardados.</div>
+    <button class="btn primary stay">Continuar jogando</button><button class="btn leave">Sair</button></div>`, 'confirm');
+  $('#overlay .stay').onclick = () => { hideOverlay(); render(); };
+  $('#overlay .leave').onclick = () => tLeave(false);
+}
+// No celular que roda as regras, o tempo acaba a rodada mesmo com a tela parada
+setInterval(() => { if (MODE === 'turma' && T && tHost() && T.phase === 'running' && tElapsed() >= LIMITE) turmaTimeUp(); }, 200);
 
 // ---------- Eventos ----------
 for (const dom of [0, 1]){
   $(`#side${dom}`).addEventListener('click', e => {
-    if (MODE === 'turma'){ const b = e.target.closest('[data-act]'); if (b && !b.disabled) turmaAct(b.dataset.act, b.dataset.p); return; }
+    if (MODE === 'turma'){
+      const b = e.target.closest('[data-act]');
+      if (!b || b.disabled || !V) return;
+      if (b.dataset.act === 'invite') return tShowLobby();
+      if (b.dataset.act === 'leave') return tConfirmarSaida();
+      return tDispatch(b.dataset.act, b.dataset.p);
+    }
     if (!S) return;
     const p = sideP(dom);
     if (online() && p !== ME) return;
@@ -799,6 +911,226 @@ setInterval(() => {
 }, 2000);
 addEventListener('pagehide', () => { try { NET && NET.conn && NET.conn.close(); } catch (e) {} });
 
+// ---------- Rede da turma (sala online, de 3 a 12 pessoas) ----------
+// Quem criou a sala roda as regras e o relógio; os outros celulares recebem o estado e mandam os toques.
+const PREFIXO_T = 'valendo-turma-';
+function tInviteUrl(code){
+  const u = new URL(location.pathname, location.origin);
+  u.searchParams.set('turma', code);
+  if (PARAMS.get('ps')) u.searchParams.set('ps', PARAMS.get('ps'));
+  return u.toString();
+}
+function tSync(){
+  if (!TO || TO.role !== 'host' || !T) return;
+  const ev = TO.out; TO.out = [];
+  for (const [conn, i] of TO.conns) if (conn.open) { try { conn.send({t: 'state', v: tView(i), ev}); } catch (e) {} }
+}
+function tApply(m){
+  if (OV === 'bye') return;
+  TO.gotState = true; clearTimeout(TO.t3);
+  const novo = !V, prev = V;
+  TME = m.v.me; V = m.v; MODE = 'turma';
+  // relógio local alinhado com o de quem criou a sala
+  if (V.phase === 'running' && (!prev || prev.n !== V.n || prev.phase !== 'running')) tStart = performance.now() - V.el * 1000;
+  if (OV === 'net' || OV === 'join') hideOverlay();
+  render();
+  if (novo) SFX.join();
+  for (const [name, ...args] of m.ev || []) { try { FXFN[name](...args); } catch (e) {} }
+  keepAwake();
+}
+async function tCreateRoom(name){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Criando a sala…</div></div>`, 'net');
+  try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Abra o jogo com internet uma vez e tente de novo.'); }
+  MODE = 'turma'; S = null; TME = 0;
+  turmaNova([name]); T.started = false;
+  const code = novoCodigo();
+  const peer = new Peer(PREFIXO_T + code, peerOpts());
+  TO = {role: 'host', peer, conns: new Map(), last: new Map(), code, out: []};
+  V = tView(0);
+  peer.on('open', () => { if (!T.started) tShowLobby(); });
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id'){ peer.destroy(); tCreateRoom(name); }
+    else if (!T.started) netError(netMsg(err));
+  });
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
+  peer.on('connection', conn => {
+    conn.on('data', m => tHostData(conn, m));
+    conn.on('close', () => tSaiu(conn));
+  });
+}
+function tHostData(conn, m){
+  if (!m) return;
+  TO.last.set(conn, Date.now());
+  if (m.t === 'ping') return;
+  if (m.t === 'hello'){
+    const key = String(m.key || '').slice(0, 40) || Math.random().toString(36);
+    let i = T.keys.indexOf(key);
+    if (i < 0){
+      if (T.names.length >= TMAX){ conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); return; }
+      let nome = String(m.name || 'Convidado').trim().slice(0, 14) || 'Convidado', k = 2;
+      const base = nome;
+      while (T.names.some(x => x.toLowerCase() === nome.toLowerCase())) nome = `${base.slice(0, 12)} ${k++}`;
+      T.names.push(nome); T.pts.push(0); T.on.push(true); T.keys.push(key);
+      i = T.names.length - 1;
+      if (T.started) tfx('pop', `${nome} entrou!`, '#21B1FF');
+    } else {
+      for (const [c, x] of TO.conns) if (x === i && c !== conn){ TO.conns.delete(c); try { c.close(); } catch (e) {} }
+      T.on[i] = true;
+    }
+    TO.conns.set(conn, i);
+    SFX.join(); keepAwake();
+    tUpdate();
+  } else if (m.t === 'act' && TO.conns.has(conn)) turmaAct(m.a, m.x, TO.conns.get(conn));
+}
+function tSaiu(conn){
+  if (!TO || !TO.conns.has(conn) || OV === 'bye') return;   // a sala está fechando
+  const i = TO.conns.get(conn);
+  TO.conns.delete(conn); TO.last.delete(conn);
+  if ([...TO.conns.values()].includes(i)) return;
+  T.on[i] = false;
+  // se o juiz cair, a vez passa (a rodada em andamento continua com o próximo juiz)
+  if (T.started && T.j === i) T.j = tProx(i);
+  if (T.started) tfx('pop', `${T.names[i]} saiu`, '#ffb020');
+  tUpdate();
+}
+function tChave(){
+  let k = '';
+  try { k = localStorage.getItem('valendo-chave') || ''; } catch (e) {}
+  if (!k){ k = Math.random().toString(36).slice(2) + Date.now().toString(36); try { localStorage.setItem('valendo-chave', k); } catch (e) {} }
+  return k;
+}
+async function tJoinRoom(code, name){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Entrando na sala ${esc(code)}…</div><button class="btn leave">Cancelar</button></div>`, 'net');
+  $('#overlay .leave').onclick = () => tLeave(false);
+  try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Confira a internet.'); }
+  try { localStorage.setItem('sobra-nome', name); } catch (e) {}
+  const peer = new Peer(undefined, peerOpts());
+  TO = {role: 'guest', peer, conn: null, code, name, key: tChave(), last: 0, send: m => TO.conn && TO.conn.open && TO.conn.send(m)};
+  TO.t1 = setTimeout(() => { if (!peer.open) netError('O servidor de conexão não respondeu. Confira a internet deste celular e tente de novo.', true); }, 12000);
+  peer.on('open', () => { clearTimeout(TO.t1); tConnect(); });
+  peer.on('error', err => netError(err.type === 'peer-unavailable'
+    ? 'Sala não encontrada. Confira o código, ou peça para quem criou a sala abrir o jogo de novo.' : netMsg(err)));
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
+}
+function tConnect(){
+  if (!TO || TO.role !== 'guest' || TO.peer.destroyed) return;
+  if (TO.peer.disconnected) TO.peer.reconnect();
+  const conn = TO.peer.connect(PREFIXO_T + TO.code, {reliable: true, serialization: 'json'});
+  const falha = () => {
+    if (TO.conn !== conn || TO.gotState) return;
+    clearTimeout(TO.t2); TO.conn = null; try { conn.close(); } catch (e) {}
+    netError('Os celulares se encontraram, mas não conseguiram se ligar. Muitos roteadores bloqueiam a ligação entre aparelhos do mesmo Wi-Fi. Tente com este celular nos dados móveis.', true);
+  };
+  clearTimeout(TO.t2); TO.gotState = false;
+  TO.t2 = setTimeout(() => { if (!conn.open) falha(); }, 15000);
+  conn.on('iceStateChanged', st => { if (st === 'failed') falha(); });
+  TO.conn = conn;
+  conn.on('open', () => {
+    clearTimeout(TO.t2); TO.last = Date.now(); conn.send({t: 'hello', name: TO.name, key: TO.key});
+    TO.t3 = setTimeout(() => { if (TO.conn === conn && !TO.gotState) netError('Os celulares se ligaram, mas a sala não respondeu. Confira se quem criou a sala está com o jogo aberto na tela.', true); }, 8000);
+  });
+  conn.on('data', m => {
+    TO.last = Date.now();
+    if (!m) return;
+    if (m.t === 'state') tApply(m);
+    else if (m.t === 'full') netError(`Essa sala já tem ${TMAX} pessoas.`);
+    else if (m.t === 'bye'){
+      OV = 'bye';
+      overlay(`<div class="panel">${LOGO}<div class="big-turn">A sala foi fechada</div>
+        ${V && V.started ? tPlacar() : ''}<button class="btn primary leave">Voltar ao início</button></div>`, 'bye');
+      $('#overlay .leave').onclick = () => tLeave(false);
+    }
+  });
+  conn.on('close', () => { if (TO.conn === conn){ TO.conn = null; tDrop(); } });
+}
+function tDrop(){
+  if (!TO || TO.role !== 'guest' || OV === 'bye') return;
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">A conexão caiu</div>
+    <div class="muted">Confira a internet deste celular, e se ${V ? esc(V.names[0]) : 'quem criou a sala'} ainda está com o jogo aberto. Seus pontos continuam guardados.</div>
+    <button class="btn primary retry">Reconectar</button><button class="btn leave">Sair da sala</button></div>`, 'net');
+  $('#overlay .retry').onclick = () => { overlay(`<div class="panel">${LOGO}<div class="big-turn">Reconectando…</div></div>`, 'net'); tConnect(); };
+  $('#overlay .leave').onclick = () => tLeave(false);
+}
+function tLeave(toMenu){
+  if (TO && TO.role === 'host') for (const c of TO.conns.keys()) { try { c.send({t: 'bye'}); } catch (e) {} }
+  OV = 'bye';
+  setTimeout(() => {
+    try { TO && TO.peer && TO.peer.destroy(); } catch (e) {}
+    const ps = PARAMS.get('ps') ? '?ps=' + PARAMS.get('ps') : '';
+    location.href = (toMenu ? './' : location.pathname) + ps;
+  }, TO && TO.role === 'host' ? 1200 : 0);
+}
+function tListaSala(){
+  return V.names.map((n, i) => `<span class="${V.on[i] ? '' : 'off'}">${i === 0 ? '👑 ' : ''}${esc(n)}${i === TME ? ' (você)' : ''}${V.on[i] ? '' : ' 📴'}</span>`).join('');
+}
+function tShowLobby(){
+  const url = tInviteUrl(TO.code);
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const zap = 'https://wa.me/?text=' + encodeURIComponent('Bora jogar VALENDO!? Entra na minha sala: ' + url);
+  overlay(`<div class="panel">${LOGO}
+    <div class="muted">Peça para a turma apontar a câmera do celular para o código, ou mande o link no grupo.</div>
+    <div class="qr">${q.createSvgTag({cellSize: 4, margin: 2, scalable: true})}</div>
+    <div class="muted">Código da sala</div>
+    <div class="code" id="roomCode">${esc(TO.code)}</div>
+    <div class="row"><a class="btn zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a><button class="btn copy">Copiar link</button></div>
+    <div class="lbl" id="lobbyLbl"></div>
+    <div class="plist" id="lobbyList"></div>
+    <button class="btn primary" id="lobbyGo"></button>
+    <button class="btn leave">${T.started ? 'Voltar ao jogo' : 'Cancelar'}</button></div>`, 'lobby');
+  $('#overlay .copy').onclick = async e => {
+    try { await navigator.clipboard.writeText(url); e.target.textContent = 'Link copiado!'; }
+    catch (err) { prompt('Copie o link:', url); }
+  };
+  $('#lobbyGo').onclick = () => { SFX.unlock(); tDispatch('start'); };
+  $('#overlay .leave').onclick = () => { if (T.started){ hideOverlay(); render(); } else tLeave(false); };
+  tRefreshLobby();
+}
+function tRefreshLobby(){
+  if (OV !== 'lobby'){ if (!T.started) tShowLobby(); return; }
+  const n = tConectados();
+  $('#lobbyLbl').textContent = `Na sala (${n} de até ${TMAX})`;
+  $('#lobbyList').innerHTML = tListaSala();
+  const go = $('#lobbyGo');
+  go.hidden = T.started;
+  go.disabled = n < TMIN_ON;
+  go.textContent = n < TMIN_ON ? `Esperando a turma… (mínimo ${TMIN_ON})` : `Começar com ${n}`;
+}
+function tShowWait(){
+  if (OV !== 'wait'){
+    overlay(`<div class="panel">${LOGO}<div class="big-turn">Você está na sala <b>${esc(V.code)}</b>!</div>
+      <div class="muted">Esperando ${esc(V.names[0])} começar<span class="dots"></span></div>
+      <div class="lbl" id="waitLbl"></div><div class="plist" id="waitList"></div>
+      <div class="rules">${REGRAS_TURMA_ON}</div>
+      <button class="btn leave">Sair da sala</button></div>`, 'wait');
+    $('#overlay .leave').onclick = () => tLeave(false);
+  }
+  $('#waitLbl').textContent = `Na sala (${V.on.filter(Boolean).length})`;
+  $('#waitList').innerHTML = tListaSala();
+}
+const REGRAS_TURMA_ON = `<b>Como jogar (sala online):</b> a cada rodada, um <b>juiz</b> solta a letra e o tema e não joga nela.<br>
+      • Fale na chamada uma resposta que comece com a letra; quem falar primeiro uma resposta válida ganha o <b>+</b><br>
+      • ${LIMITE} s por rodada · quando a rodada acaba, o juiz passa para o próximo da lista<br>
+      • Sem fim marcado: quem criou a sala toca em <b>Encerrar</b> para ver o placar`;
+// Batida de coração da turma: quem sumir por 8 s é dado como fora da sala
+setInterval(() => {
+  if (!TO) return;
+  const agora = Date.now();
+  if (TO.role === 'host'){
+    for (const conn of [...TO.conns.keys()]){
+      try { conn.open && conn.send({t: 'ping'}); } catch (e) {}
+      if (agora - (TO.last.get(conn) || agora) > 8000){ try { conn.close(); } catch (e) {} tSaiu(conn); }
+    }
+  } else if (TO.conn && TO.conn.open){
+    try { TO.conn.send({t: 'ping'}); } catch (e) {}
+    if (agora - (TO.last || agora) > 8000){ const c = TO.conn; TO.conn = null; try { c.close(); } catch (e) {} tDrop(); }
+  }
+}, 2000);
+addEventListener('pagehide', () => { try { if (TO && TO.role === 'guest' && TO.conn) TO.conn.close(); } catch (e) {} });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !TO || TO.role !== 'guest' || !V) return;
+  if (!(TO.conn && TO.conn.open)) tConnect();
+});
+
 let wake = null;
 async function keepAwake(){
   try { if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wake){
@@ -819,12 +1151,22 @@ function start(){
   const som = `<div class="themes" role="radiogroup" aria-label="Som">
       <button data-sound-pick="on" role="radio">🔊 Som ligado</button>
       <button data-sound-pick="off" role="radio">🔇 Sem som</button></div>`;
-  const regras = `<div class="rules">
+  const regras = `<div class="rules" id="rules2">
       <b>Como jogar:</b> aparece uma letra e um tema. Fale em voz alta uma resposta que comece com a letra.<br>
       • O outro é o juiz: <b>✅ Acertou</b> para o tempo, <b>❌ Errou</b> deixa correr<br>
       • Travou? <b>Passar</b>, ou estourar 30 s, conta 30 s<br>
       • ${RODADAS} vezes para cada um · vence o menor tempo total</div>`;
-  if (salaConvite){
+  const turmaConvite = (PARAMS.get('turma') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  if (turmaConvite){
+    overlay(`<div class="panel">${LOGO}
+      <div class="big-turn">Convite para a turma <b>${esc(turmaConvite)}</b></div>
+      ${som}
+      <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
+      <button class="btn primary" id="joinBtn">Entrar na sala</button>
+      <a class="btn" href="./">Ver todos os jogos</a>
+      <div class="rules">${REGRAS_TURMA_ON}</div></div>`, 'join');
+    $('#joinBtn').onclick = () => { SFX.unlock(); tJoinRoom(turmaConvite, $('#myName').value.trim() || 'Convidado'); };
+  } else if (salaConvite){
     overlay(`<div class="panel">${LOGO}
       <div class="big-turn">Convite para a sala <b>${esc(salaConvite)}</b></div>
       ${som}
@@ -843,10 +1185,24 @@ function start(){
         <button data-mode-pick="turma" role="tab">👥 Turma</button>
       </div>
       <div class="stack" id="modeTurma" hidden>
-        <div class="muted">Um celular só, no meio da roda · aparecem a letra e o tema para todos; quem falar uma resposta válida primeiro ganha ponto no <b>+</b>. ${LIMITE} s por rodada.</div>
-        <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
-        <div class="names" id="tNames"></div>
-        <button class="btn primary" id="tStart">Começar</button>
+        <div class="themes" role="tablist" aria-label="Onde a turma vai jogar">
+          <button data-onde="local" role="tab">📱 Neste celular</button>
+          <button data-onde="online" role="tab">🌐 Sala online</button>
+        </div>
+        <div class="stack" id="ondeLocal">
+          <div class="muted">Um celular só, no meio da roda · aparecem a letra e o tema para todos; quem falar uma resposta válida primeiro ganha ponto no <b>+</b>. ${LIMITE} s por rodada.</div>
+          <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
+          <div class="names" id="tNames"></div>
+          <button class="btn primary" id="tStart">Começar</button>
+        </div>
+        <div class="stack" id="ondeOnline" hidden>
+          <div class="muted">Cada um no seu celular · ideal numa chamada de vídeo · de ${TMIN_ON} a ${TMAX} pessoas · precisa de internet</div>
+          <input id="tMyName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
+          <button class="btn primary" id="tCreate">Criar sala da turma</button>
+          <div class="or">ou entre na sala de alguém</div>
+          <div class="row"><input id="tCode" maxlength="5" placeholder="Código" autocapitalize="characters" autocomplete="off"><button class="btn" id="tEnter">Entrar</button></div>
+          <div class="rules">${REGRAS_TURMA_ON}</div>
+        </div>
       </div>
       <div class="stack" id="modeMesa">
         <div class="muted">Celular deitado na mesa entre os dois · funciona sem internet</div>
@@ -865,7 +1221,7 @@ function start(){
     const pickMode = m => {
       $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online'; $('#modeTurma').hidden = m !== 'turma';
       document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('on', b.dataset.modePick === m));
-      $('.rules').hidden = m === 'turma';
+      $('#rules2').hidden = m === 'turma';
       try { if (m === 'turma') localStorage.setItem('valendo-modo', 'turma'); else { localStorage.removeItem('valendo-modo'); localStorage.setItem('sobra-modo', m); } } catch (e) {}
     };
     let modo = 'mesa'; try { modo = localStorage.getItem('valendo-modo') === 'turma' ? 'turma' : localStorage.getItem('sobra-modo') === 'online' ? 'online' : 'mesa'; } catch (e) {}
@@ -889,6 +1245,22 @@ function start(){
     $('#tNames').onclick = e => { const b = e.target.closest('[data-del]'); if (b){ turma.splice(+b.dataset.del, 1); paintTurma(); } };
     $('#tStart').onclick = () => { if (turma.length >= 2){ SFX.unlock(); turmaStart(turma.slice()); } };
     paintTurma();
+    const pickOnde = o => {
+      $('#ondeLocal').hidden = o !== 'local'; $('#ondeOnline').hidden = o !== 'online';
+      document.querySelectorAll('[data-onde]').forEach(b => b.classList.toggle('on', b.dataset.onde === o));
+      try { localStorage.setItem('valendo-onde', o); } catch (e) {}
+    };
+    document.querySelectorAll('[data-onde]').forEach(b => b.onclick = () => pickOnde(b.dataset.onde));
+    let onde = 'local'; try { if (localStorage.getItem('valendo-onde') === 'online') onde = 'online'; } catch (e) {}
+    pickOnde(onde);
+    const tNome = () => { const n = $('#tMyName').value.trim() || 'Jogador'; try { localStorage.setItem('sobra-nome', n); } catch (e) {} return n; };
+    $('#tCreate').onclick = () => { SFX.unlock(); tCreateRoom(tNome()); };
+    $('#tCode').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+    $('#tEnter').onclick = () => {
+      const c = $('#tCode').value;
+      if (c.length !== 5){ $('#tCode').focus(); return; }
+      SFX.unlock(); tJoinRoom(c, tNome());
+    };
     document.querySelectorAll('[data-mode-pick]').forEach(b => b.onclick = () => pickMode(b.dataset.modePick));
     pickMode(modo);
     $('#startBtn').onclick = () => {

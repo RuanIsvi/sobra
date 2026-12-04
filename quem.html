@@ -521,6 +521,7 @@ function sync(){
   }
 }
 function applyState(m){
+  if (OV === 'bye') return;
   if (NET){ NET.gotState = true; clearTimeout(NET.t3); }
   const novo = !V;
   ME = m.me; V = m.v;
@@ -577,7 +578,7 @@ function onHostData(conn, m){
   } else if (m.t === 'act' && NET.conns.has(conn)) act(NET.conns.get(conn), m.a, m.x);
 }
 function saiu(conn){
-  if (!NET || !NET.conns.has(conn)) return;
+  if (!NET || !NET.conns.has(conn) || OV === 'bye') return;   // a sala está fechando
   const i = NET.conns.get(conn);
   NET.conns.delete(conn); NET.last.delete(conn);
   if ([...NET.conns.values()].includes(i)) return;            // já voltou por outra conexão

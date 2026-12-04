@@ -37,4 +37,7 @@ Para 3 a 12 pessoas, sem tempo e sem pontuação automática. O **juiz** vê o p
 
 ## Modo Turma do VALENDO!
 
-Um celular só, de 2 a 12 pessoas, sem pontuação automática: a letra e o tema aparecem para todos, com 30 s por rodada; cada nome tem um botão **+** e quem falar uma resposta válida primeiro ganha o ponto. Os nomes cadastrados valem também para o Quem é você? (neste celular).
+Letra e tema aparecem para todos, com 30 s por rodada; quem falar primeiro uma resposta válida ganha o ponto no **+**. Sem pontuação automática.
+
+- **Neste celular:** de 2 a 12 pessoas, um celular só no meio da roda; quem segura o celular dá os pontos. Os nomes cadastrados valem também para o Quem é você? (neste celular).
+- **Sala online:** de 3 a 12 pessoas, cada um no seu celular (bom para jogar numa chamada de vídeo). A cada rodada, um **juiz** solta a letra, ouve as respostas e dá o **+**; o juiz não joga naquela rodada e a vez passa para o próximo da lista quando a rodada acaba (ponto ou tempo esgotado). O relógio roda no celular de quem criou a sala; o Desfazer volta só o ponto da última rodada.
