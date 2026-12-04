@@ -959,7 +959,7 @@ function connectToHost(){
   const falhaLigacao = () => {
     if (NET.conn !== conn || NET.gotState) return;
     clearTimeout(NET.t2); NET.conn = null; try { conn.close(); } catch (e) {}
-    netError('Os dois celulares se encontraram, mas não conseguiram se ligar. Isso costuma acontecer quando cada um está numa rede diferente (por exemplo, um nos dados móveis). Tentem os dois no mesmo Wi-Fi, ou um roteando a internet para o outro.', true);
+    netError('Os dois celulares se encontraram, mas não conseguiram se ligar. Muitos roteadores bloqueiam a ligação entre aparelhos do mesmo Wi-Fi. Tentem com um dos celulares nos dados móveis.', true);
   };
   clearTimeout(NET.t2); NET.gotState = false;
   NET.t2 = setTimeout(() => { if (!conn.open) falhaLigacao(); }, 15000);
