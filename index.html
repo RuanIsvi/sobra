@@ -25,7 +25,7 @@ html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font-fa
 button{font:inherit;cursor:pointer;border:0;color:inherit}
 main{max-width:520px;margin:0 auto;min-height:100vh;min-height:100dvh;padding:calc(24px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:18px}
 .brand{display:flex;align-items:center;gap:14px;margin-top:auto}
-.brand img{width:64px;height:64px;flex:none}
+.brand img{width:64px;height:64px;flex:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 .brand h1{margin:0;font-size:30px;line-height:1.05;font-weight:900;letter-spacing:.5px}
 .brand p{margin:4px 0 0;color:var(--muted);font-size:14px}
 .stripe{height:6px;border-radius:999px;background:linear-gradient(90deg,#E40303,#FF8C00,#FFED00,#008026,#24408E,#732982,#D60270,#FF218C,#21B1FF,#5BCEFA,#F5A9B8)}
@@ -51,7 +51,7 @@ main{max-width:520px;margin:0 auto;min-height:100vh;min-height:100dvh;padding:ca
 <body>
 <main>
   <div class="brand">
-    <img src="icons/icon.svg" alt="">
+    <img src="icons/icon.svg" alt="" draggable="false">
     <div><h1>Orgulho de Sobra</h1><p>Jogos para 2 · num celular só ou cada um no seu</p></div>
   </div>
   <div class="stripe"></div>
@@ -95,6 +95,22 @@ function setTheme(t){
   try { localStorage.setItem('sobra-tema', t); } catch (e) {}
 }
 document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => setTheme(b.dataset.themePick));
+// Atalho escondido: 3 toques rápidos no logo abrem o QBAFO (que tem aviso +18, data de nascimento e senha)
+(function(){
+  const logo = document.querySelector('.brand img');
+  let toques = 0, timer = null;
+  logo.addEventListener('click', () => {
+    toques++;
+    clearTimeout(timer);
+    if (toques >= 3){
+      toques = 0;
+      try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+      location.href = 'https://ruanisvi.github.io/qbafo/';
+      return;
+    }
+    timer = setTimeout(() => { toques = 0; }, 700);
+  });
+})();
 setTheme(currentTheme());
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
