@@ -129,6 +129,8 @@ table.score tr.total td{font-weight:900;font-size:17px;color:var(--ink)}
 .trow .pts{font-weight:900;font-size:20px;font-variant-numeric:tabular-nums;min-width:28px;text-align:right}
 .trow .plus{background:var(--ok);color:#fff;font-weight:900;font-size:22px;width:56px;height:44px;flex:none}
 .trow.top1{border-color:var(--warn)}
+.trow.judge{opacity:.75;border-style:dashed}
+.trow .jtag{width:56px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;text-transform:uppercase;color:var(--muted)}
 .trow.bump{animation:bump .4s}
 @keyframes bump{40%{transform:scale(1.04)}}
 .tools{display:flex;gap:8px;width:100%;max-width:420px}
@@ -315,7 +317,8 @@ $('#stage').addEventListener('click', e => {
 });
 
 // ---------- Modo turma: um celular, todo mundo adivinha ----------
-// Quem está com o celular vê o personagem e responde sim ou não; a turma toda pergunta.
+// O juiz segura o celular, vê o personagem e responde sim ou não; a turma toda pergunta.
+// O juiz muda a cada personagem novo, seguindo a ordem dos nomes, e não pode ganhar ponto.
 // Quem acertar primeiro ganha ponto no "+". Sem tempo e sem pontuação automática.
 let T = null;
 function turmaStart(names){
@@ -331,7 +334,8 @@ function turmaAct(a, p){
   else if (a === 'hide') T.open = false;
   else if (a === 'skip'){ T.pos++; T.open = false; SFX.pass(); pop('PULOU', '#ffb020'); }
   else if (a === 'plus'){
-    p = +p; T.pts[p]++; T.hist.push({p, pos: T.pos}); T.pos++; T.open = false; T.bump = p;
+    p = +p; if (p === juiz()) return;
+    T.pts[p]++; T.hist.push({p, pos: T.pos}); T.pos++; T.open = false; T.bump = p;
     SFX.ok(); pop(`+1 ${T.names[p]}!`, '#1fbf6a');
     burst(innerWidth / 2, innerHeight / 3, 50, 1.4);
   }
@@ -343,20 +347,22 @@ function turmaAct(a, p){
   render();
   T.bump = -1;
 }
+function juiz(){ return T.pos % T.names.length; }
 function renderTurma(){
   $('#bar').innerHTML = '';
-  $('#status').textContent = `👥 Turma · ${T.names.length} pessoas · personagem ${T.pos + 1}`;
+  const j = juiz();
+  $('#status').textContent = `👥 Turma · personagem ${T.pos + 1} · ⚖️ juiz: ${T.names[j]}`;
   const [n, c] = T.deck[T.pos % T.deck.length];
   const max = Math.max(...T.pts);
   const card = T.open
     ? `<div class="card pop" data-act="hide"><div class="in"><div class="cat">${catLabel(c)}</div><div class="name ${nameClass(n)}">${esc(n)}</div></div></div>
-       <div class="muted">Só você olha! Responda <b>sim</b> ou <b>não</b>. Toque no card para esconder.</div>`
-    : `<div class="card closed" data-act="reveal"><div class="in"><div class="eye">🙈</div><div class="name">Toque para ver</div><div class="cat">só quem está com o celular</div></div></div>`;
-  const rows = T.names.map((nome, i) => `<div class="trow ${max > 0 && T.pts[i] === max ? 'top1' : ''} ${T.bump === i ? 'bump' : ''}">
-      <span class="nm">${esc(nome)}</span><span class="pts">${T.pts[i]}</span>
-      <button class="plus" data-act="plus" data-p="${i}" ${T.open ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button></div>`).join('');
+       <div class="muted">Só você olha, <b>${esc(T.names[j])}</b>! Responda <b>sim</b> ou <b>não</b>. Toque no card para esconder.</div>`
+    : `<div class="card closed" data-act="reveal"><div class="in"><div class="eye">⚖️</div><div class="name">Juiz: ${esc(T.names[j])}</div><div class="cat">passe o celular · só o juiz toca para ver</div></div></div>`;
+  const rows = T.names.map((nome, i) => `<div class="trow ${max > 0 && T.pts[i] === max ? 'top1' : ''} ${T.bump === i ? 'bump' : ''} ${i === j ? 'judge' : ''}">
+      <span class="nm">${i === j ? '⚖️ ' : ''}${esc(nome)}</span><span class="pts">${T.pts[i]}</span>
+      ${i === j ? '<span class="jtag">juiz</span>' : `<button class="plus" data-act="plus" data-p="${i}" ${T.open ? '' : 'disabled'} aria-label="Ponto para ${esc(nome)}">+</button>`}</div>`).join('');
   $('#stage').innerHTML = `${card}
-    <div class="lead">Quem acertou? Toque no <b>+</b> e o próximo personagem fica escondido para passar o celular.</div>
+    <div class="lead">Quem acertou? O juiz toca no <b>+</b> e o celular passa para o próximo juiz.</div>
     <div class="tlist">${rows}</div>
     <div class="tools">
       <button class="btn" data-act="skip" ${T.open ? '' : 'disabled'}>⏭️ Pular</button>
@@ -824,7 +830,7 @@ function start(){
         <button data-mode-pick="turma" role="tab">👥 Turma</button>
       </div>
       <div class="stack" id="modeTurma" hidden>
-        <div class="muted">Um celular só · quem segura vê o personagem e responde sim ou não; a turma toda pergunta. Quem acertar primeiro ganha ponto no <b>+</b>. Sem tempo.</div>
+        <div class="muted">Um celular só · o <b>juiz</b> vê o personagem e responde sim ou não; a turma toda pergunta. O juiz muda a cada personagem, na ordem dos nomes. Quem acertar primeiro ganha ponto no <b>+</b>. Sem tempo.</div>
         <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
         <div class="names" id="tNames"></div>
         <button class="btn primary" id="tStart">Começar</button>
