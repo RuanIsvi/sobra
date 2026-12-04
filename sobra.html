@@ -78,6 +78,9 @@ button:disabled{opacity:.3;cursor:default}
 .side .card,.ghost{--card-w:74px;--card-h:111px}
 .side .card .face,.ghost .face{width:50px;height:50px;font-size:25px}
 .side .card .face small,.ghost .face small{font-size:7px}
+.card .face small.long{letter-spacing:-.2px}
+.side .card .face small.long,.ghost .face small.long{font-size:5.6px}
+.card.big .face small.long{font-size:8px}
 .side .card .corner,.ghost .corner{font-size:12px;line-height:16px}
 .hand .card{touch-action:pan-x}
 .ghost{position:fixed;left:0;top:0;margin:0;z-index:90;pointer-events:none;transition:none;box-shadow:0 0 0 3px #fff,0 14px 28px rgba(0,0,0,.6);will-change:transform}
@@ -205,7 +208,7 @@ const SUITS = {
   trans: {nome:'Trans',     icon:'◆', grad:'linear-gradient(#5BCEFA 0 20%,#F5A9B8 0 40%,#FFFFFF 0 60%,#F5A9B8 0 80%,#5BCEFA 0)'}
 };
 const SUIT_KEYS = ['arco','bi','pan','trans'];
-const LABEL = {bloq:['⊘','BLOQUEIO'], inv:['⇄','INVERTE'], mais2:['+2','COMPRA'], mais4:['+4','COMPRA'], coringa:['✱','CORINGA'], troca:['⇅','TROCA']};
+const LABEL = {bloq:['⊘','CANCELADE!'], inv:['⇄','INVERTE'], mais2:['+2','COMPRA'], mais4:['+4','COMPRA'], coringa:['✱','CORINGA'], troca:['⇅','TROCA']};
 const WILD = new Set(['coringa','mais4','troca']);
 const MAO_INICIAL = 7, LIMITE = 20, VITORIAS = 2;
 
@@ -253,14 +256,14 @@ function cardName(c){
   if (c.kind === 'troca') return 'Troca';
   const s = SUITS[c.suit].nome;
   if (c.kind === 'num') return `${c.value} ${s}`;
-  return {bloq:'Bloqueio', inv:'Inverter', mais2:'+2'}[c.kind] + ' ' + s;
+  return {bloq:'Cancelade', inv:'Inverter', mais2:'+2'}[c.kind] + ' ' + s;
 }
 
 function cardHTML(c, extra = '', rot = null){
   const wild = WILD.has(c.kind);
   const st = (wild ? '' : `background:${SUITS[c.suit].grad};`) + (rot !== null ? `--r:${rot}deg;` : '');
   const bg = st ? `style="${st}"` : '';
-  const face = c.kind === 'num' ? `${c.value}` : `${LABEL[c.kind][0]}<small>${LABEL[c.kind][1]}</small>`;
+  const face = c.kind === 'num' ? `${c.value}` : `${LABEL[c.kind][0]}<small${LABEL[c.kind][1].length > 8 ? ' class="long"' : ''}>${LABEL[c.kind][1]}</small>`;
   const corner = wild ? '✱' : SUITS[c.suit].icon + (c.kind === 'num' ? c.value : '');
   return `<div class="card ${wild ? 'wild' : ''} ${extra}" ${bg} data-id="${c.id}" aria-label="${esc(cardName(c))}"><span class="corner">${corner}</span><div class="face">${face}</div></div>`;
 }
@@ -343,7 +346,7 @@ function resolve(c, suit){
 
   switch (c.kind){
     case 'bloq':
-      keepTurn = true; msg = `Bloqueio! ${nm(p)} joga de novo`; break;
+      keepTurn = true; fx('pop', 'CANCELADE!', true); msg = `${nm(o)} foi CANCELADE! ${nm(p)} joga de novo`; break;
     case 'inv':
       if (R.stack > 0){ msg = `${nm(p)} devolveu o acúmulo com Inverter!`; fx('pop', `+${R.stack}`); }
       else { keepTurn = true; msg = `Inverter! ${nm(p)} joga de novo`; }
@@ -509,7 +512,12 @@ function pop(text, big = false){
   el.textContent = text;
   el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
   const t = $('#app');
-  el.style.fontSize = (big ? Math.min(72 + ((R && R.stack) || 0) * 3, 128) : 72) + 'px';
+  let size = big ? Math.min(72 + ((R && R.stack) || 0) * 3, 128) : 72;
+  el.style.whiteSpace = 'nowrap'; el.style.display = 'inline-block';
+  el.style.fontSize = size + 'px';
+  // palavras longas (CANCELADE!) encolhem para caber na largura da tela, mesmo com o "pulo" de 115%
+  const w = el.offsetWidth, max = innerWidth * .82;
+  if (w > max) el.style.fontSize = Math.floor(size * max / w) + 'px';
   t.classList.remove('shake','shake-big'); void t.offsetWidth; t.classList.add(big ? 'shake-big' : 'shake');
 }
 
