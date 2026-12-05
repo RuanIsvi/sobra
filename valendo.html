@@ -733,8 +733,13 @@ function loadScript(src){
 // Servidores que ajudam os celulares a se ligarem através de redes diferentes.
 // STUN: descobre o endereço de cada celular. TURN: retransmite os dados quando a ligação direta é bloqueada
 // (comum em dados móveis). O TURN gratuito do PeerJS é o reserva; o próprio (Metered) entra quando configurado.
-const TURN_CREDENCIAIS = 'https://orgulhodesobra.metered.live/api/v1/turn/credentials?apiKey=6b135a1cfddbc57a9fec5c24';   // ex.: 'https://NOMEDOAPP.metered.live/api/v1/turn/credentials?apiKey=CHAVE'
+const TURN_CREDENCIAIS = '';   // ex.: 'https://NOMEDOAPP.metered.live/api/v1/turn/credentials?apiKey=CHAVE'
 let ICE = [
+  // servidor de retransmissão próprio (Metered, plano grátis de 500 MB por mês)
+  {urls: 'stun:stun.relay.metered.ca:80'},
+  {urls: ['turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:80?transport=tcp',
+          'turn:global.relay.metered.ca:443', 'turns:global.relay.metered.ca:443?transport=tcp'],
+   username: '905f83df5d1e1e1c1c0b371e', credential: 'e/IKH1/HWYj5KYm7'},
   {urls: 'stun:stun.l.google.com:19302'},
   {urls: 'stun:stun.cloudflare.com:3478'},
   {urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp'}
