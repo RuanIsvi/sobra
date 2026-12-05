@@ -1,0 +1,1170 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16121f">
+<title>Tabuleiro</title>
+<meta name="description" content="Xadrez ou dama para 2: num celular só, sem internet, ou cada um no seu.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#16121f;--panel:#241d33;--line:#3a2f52;--ink:#f4f0fa;--muted:#a99fbd;--accent:#ff218c;--ok:#1fbf6a;--bad:#ff4d4d;--warn:#ffb020;
+  --azul:#5BCEFA;--rosa:#F5A9B8;--escura:#2a1d40;--bw:320px}
+:root[data-theme="light"]{--bg:#f6f2fb;--panel:#ffffff;--line:#d9cfe8;--ink:#1e1830;--muted:#6b5f82}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px;color:inherit}
+button:disabled{opacity:.3;cursor:default}
+[hidden]{display:none !important}
+.muted{color:var(--muted);font-size:14px}
+.btn{padding:14px 10px;font-weight:800;font-size:16px;background:var(--panel);border:1px solid var(--line)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+a.btn{text-decoration:none;color:inherit;display:flex;align-items:center;justify-content:center;border-radius:14px}
+a.btn.zap{background:#25D366;border-color:#25D366;color:#06301a}
+
+.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;max-width:640px;margin:0 auto;gap:8px;
+  padding:calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom))}
+
+/* barras dos jogadores */
+.bar{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;border-radius:18px;border:2px solid transparent;min-height:60px;transition:background .3s,border-color .3s}
+.bar.top{transform:rotate(180deg)}
+.app.online .bar.top{transform:none}
+.bar.turn{background:rgba(255,33,140,.09);border-color:rgba(255,33,140,.6)}
+.who{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.who .l1{display:flex;align-items:center;gap:8px;min-width:0}
+.nm{font-weight:900;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dot{width:16px;height:16px;border-radius:50%;flex:none;border:2px solid var(--escura)}
+.dot.w{background:#fff}.dot.b{background:var(--escura);border-color:#fff}
+.tag{padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800;color:#fff;background:var(--accent);white-space:nowrap;flex:none}
+.tag.bad{background:var(--bad)}.tag.win{background:var(--ok)}.tag.warn{background:var(--warn);color:#2a1d40}.tag.soft{background:var(--line);color:var(--ink)}
+.info{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);min-height:20px;overflow:hidden;white-space:nowrap}
+.caps{font-size:19px;line-height:1;letter-spacing:-3px}
+.adv{color:var(--ink);font-size:13px}
+.menu-btn{width:46px;height:46px;flex:none;font-size:22px;background:var(--panel);border:1px solid var(--line)}
+.offer{display:flex;gap:6px;flex:none}
+.offer button{padding:8px 10px;font-size:13px;font-weight:800}
+.offer .yes{background:var(--ok);color:#fff}.offer .no{background:var(--panel);border:1px solid var(--line)}
+
+/* tabuleiro com as cores da bandeira trans */
+.mid{display:flex;align-items:center;justify-content:center;min-height:0;min-width:0}
+.board{position:relative;width:var(--bw);height:var(--bw);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);
+  border-radius:14px;overflow:hidden;border:4px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15),0 10px 30px rgba(6,3,14,.4),0 0 26px rgba(91,206,250,.25);touch-action:manipulation}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0}
+.sq.l{background:var(--rosa)}.sq.d{background:var(--azul)}
+.sq::before{content:'';position:absolute;inset:0;pointer-events:none}
+.sq.last::before{background:rgba(255,255,255,.42)}
+.sq.sel::before{background:rgba(255,255,255,.7)}
+.sq.chk::before{background:radial-gradient(circle,rgba(255,40,70,.95) 0,rgba(255,40,70,.55) 45%,transparent 72%)}
+.sq.mv::after,.sq.cp::after{content:'';position:absolute;pointer-events:none;z-index:2}
+.sq.mv::after{width:30%;height:30%;border-radius:50%;background:rgba(42,29,64,.42)}
+.sq.cp::after{inset:5%;border-radius:50%;border:calc(var(--bw) / 8 * .09) solid rgba(42,29,64,.45)}
+.co{position:absolute;font-size:calc(var(--bw) / 8 * .2);font-weight:800;line-height:1;color:rgba(42,29,64,.55);pointer-events:none;z-index:3}
+.co.r{left:3px;top:3px}.co.f{right:3px;bottom:2px}
+
+.pc{position:relative;z-index:1;width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.pc span{display:block;line-height:1;font-size:calc(var(--bw) / 8 * .8);font-family:"Segoe UI Symbol","Noto Sans Symbols 2","Noto Sans Symbols","DejaVu Sans","Apple Symbols",sans-serif;
+  font-variant-emoji:text;transform:translateY(-2%)}
+.pc.rot span{transform:rotate(180deg) translateY(-2%)}
+.xw span,.caps.xw{color:#fff;text-shadow:1px 0 0 var(--escura),-1px 0 0 var(--escura),0 1px 0 var(--escura),0 -1px 0 var(--escura),1px 1px 0 var(--escura),-1px -1px 0 var(--escura),1px -1px 0 var(--escura),-1px 1px 0 var(--escura),0 3px 4px rgba(0,0,0,.3)}
+.xb span,.caps.xb{color:var(--escura);text-shadow:1px 0 0 rgba(255,255,255,.75),-1px 0 0 rgba(255,255,255,.75),0 1px 0 rgba(255,255,255,.75),0 -1px 0 rgba(255,255,255,.75),0 3px 4px rgba(0,0,0,.3)}
+.caps.xw,.caps.xb{font-size:19px}
+
+/* peças da dama */
+.dm{width:80%;height:80%;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}
+.dm.w{background:radial-gradient(circle at 35% 30%,#ffffff,#ece6f4 60%,#d8cfe6);box-shadow:inset 0 0 0 calc(var(--bw) / 8 * .09) #fff,inset 0 0 0 calc(var(--bw) / 8 * .12) rgba(42,29,64,.18),0 0 0 2px var(--escura),0 4px 6px rgba(0,0,0,.3)}
+.dm.b{background:radial-gradient(circle at 35% 30%,#5a4680,#2a1d40 60%,#1b1229);box-shadow:inset 0 0 0 calc(var(--bw) / 8 * .09) #3a2b58,inset 0 0 0 calc(var(--bw) / 8 * .12) rgba(255,255,255,.14),0 0 0 2px #fff,0 4px 6px rgba(0,0,0,.35)}
+.dm span{font-size:calc(var(--bw) / 8 * .46);line-height:1;font-family:"Segoe UI Symbol","Noto Sans Symbols 2","Noto Sans Symbols","DejaVu Sans","Apple Symbols",sans-serif}
+.dm.w span{color:var(--accent)}.dm.b span{color:var(--rosa)}
+.pc.rot .dm span{transform:rotate(180deg)}
+.dm.must{animation:must 1.1s ease-in-out infinite}
+@keyframes must{50%{box-shadow:0 0 0 3px var(--accent),0 0 16px 4px rgba(255,33,140,.75)}}
+.pc.gone{opacity:.35}
+.pc.ghost{opacity:.4}
+
+/* efeitos */
+#pop{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:80}
+#pop.flip{transform:rotate(180deg)}
+#pop span{font-size:46px;font-weight:900;color:#fff;text-align:center;padding:0 20px;text-shadow:0 4px 0 var(--accent),0 8px 24px rgba(0,0,0,.6);opacity:0}
+#pop span.on{animation:pop 1.1s ease-out}
+@keyframes pop{0%{opacity:0;transform:scale(.4)}25%{opacity:1;transform:scale(1.12)}70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.05)}}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:95;overflow:hidden}
+#fx i{position:absolute;left:0;top:0;border-radius:1px;will-change:transform,opacity}
+.shake{animation:shake .35s}
+@keyframes shake{20%{transform:translate(-6px,0)}40%{transform:translate(6px,0)}60%{transform:translate(-4px,0)}80%{transform:translate(4px,0)}}
+
+/* telas */
+.overlay{position:fixed;inset:0;background:var(--bg);z-index:50;display:none;justify-content:center;padding:24px;overflow-y:auto;align-items:flex-start}
+.overlay.on{display:flex}
+.overlay > *{margin:auto}
+.panel{width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.flipbox{transform:rotate(180deg);width:100%;max-width:420px}
+.dual{display:flex;flex-direction:column;justify-content:space-around;align-items:center;min-height:100%;width:100%;gap:24px}
+.dual .flip{transform:rotate(180deg);width:100%;max-width:420px}
+.dual .panel{gap:10px}
+.logo{display:flex;align-items:center;justify-content:center;gap:12px;font-size:42px;font-weight:900;letter-spacing:.5px;color:var(--ink)}
+.logo .lic{width:62px;height:62px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:32px;border:3px solid #fff;
+  background:linear-gradient(#5BCEFA 0 20%,#F5A9B8 0 40%,#FFFFFF 0 60%,#F5A9B8 0 80%,#5BCEFA 0)}
+.logo .lic span{background:#fff;border-radius:50%;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.dual .logo{font-size:28px}.dual .logo .lic{width:44px;height:44px;border-radius:12px}.dual .logo .lic span{width:32px;height:32px;font-size:18px}
+.backlink{align-self:flex-start;color:var(--muted);text-decoration:none;font-weight:700;font-size:14px;padding:4px 0}
+.big-turn{font-size:22px;font-weight:800}
+.themes{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);padding:4px;border-radius:14px}
+.themes button{flex:1;padding:10px 6px;font-weight:700;background:transparent;color:var(--muted)}
+.themes button.on{background:var(--accent);color:#fff}
+.themes.game button{font-size:18px;padding:14px 6px}
+.lbl{font-size:13px;font-weight:800;color:var(--muted);text-align:left;margin-bottom:-6px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:10px}.row > *{flex:1;min-width:0}
+.or{color:var(--muted);font-size:13px}
+input{font:inherit;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);text-align:center;user-select:text;-webkit-user-select:text}
+.rules{text-align:left;background:var(--panel);border-radius:14px;padding:12px 16px;font-size:14px;color:var(--muted);line-height:1.5}
+.rules b{color:var(--ink)}
+.qr{background:#fff;border-radius:18px;padding:10px;width:230px;height:230px;margin:0 auto}
+.qr svg{width:100%;height:100%;display:block}
+.code{font-size:40px;font-weight:900;letter-spacing:10px;margin-top:-8px}
+.dots::after{content:'';animation:dots 1.4s steps(4) infinite}
+@keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+.winner{font-size:26px;font-weight:800}
+.totais{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.totais span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;font-variant-numeric:tabular-nums}
+.promo{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.promo button{aspect-ratio:1;background:var(--azul);border:3px solid #fff;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.promo button:nth-child(even){background:var(--rosa)}
+.promo span{font-size:46px;line-height:1;font-family:"Segoe UI Symbol","Noto Sans Symbols 2","Noto Sans Symbols","DejaVu Sans","Apple Symbols",sans-serif}
+.resume{background:linear-gradient(90deg,rgba(91,206,250,.25),rgba(245,169,184,.25));border:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){.dm.must,.shake{animation:none}#pop span.on{animation:none;opacity:1}}
+</style>
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+<div class="app" id="app">
+  <section class="bar top" id="barT"></section>
+  <div class="mid" id="mid"><div class="board" id="board"></div></div>
+  <section class="bar bottom" id="barB"></section>
+</div>
+<div class="overlay" id="overlay"></div>
+<div id="pop"><span></span></div>
+<div id="fx"></div>
+
+<script>
+// ===================== REGRAS =====================
+// Casas numeradas de 0 a 63: linha 0 é o lado das pretas (em cima), linha 7 o das brancas (embaixo).
+const KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const KG = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const ORT = [[-1,0],[1,0],[0,-1],[0,1]], DIA = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const dentro = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+const oposta = c => c === 'w' ? 'b' : 'w';
+
+// ---------- Xadrez ----------
+// Peças: maiúscula = branca, minúscula = preta (p peão, n cavalo, b bispo, r torre, q dama, k rei)
+const xCor = x => x ? (x < 'a' ? 'w' : 'b') : null;
+const XZ = {
+  novo(){
+    const b = Array(64).fill(''), fundo = 'rnbqkbnr';
+    for (let c = 0; c < 8; c++){ b[c] = fundo[c]; b[8 + c] = 'p'; b[48 + c] = 'P'; b[56 + c] = fundo[c].toUpperCase(); }
+    const s = {jogo: 'xadrez', b, turn: 'w', roque: 'KQkq', ep: -1, half: 0, keys: [], last: null, caps: {w: [], b: []}, check: false, res: null};
+    s.keys.push(XZ.chave(s, false));
+    return s;
+  },
+  chave(s, epVale){ return s.b.map(x => x || '.').join('') + s.turn + s.roque + (epVale ? s.ep : -1); },
+  atacada(b, sq, by){
+    const r = sq >> 3, c = sq & 7, W = by === 'w';
+    const pr = W ? r + 1 : r - 1, P = W ? 'P' : 'p';
+    for (const dc of [-1, 1]) if (dentro(pr, c + dc) && b[pr * 8 + c + dc] === P) return true;
+    const N = W ? 'N' : 'n', K = W ? 'K' : 'k';
+    for (const [dr, dc] of KN) if (dentro(r + dr, c + dc) && b[(r + dr) * 8 + c + dc] === N) return true;
+    for (const [dr, dc] of KG) if (dentro(r + dr, c + dc) && b[(r + dr) * 8 + c + dc] === K) return true;
+    const R = W ? 'R' : 'r', B = W ? 'B' : 'b', Q = W ? 'Q' : 'q';
+    for (const [dirs, a] of [[ORT, R], [DIA, B]]){
+      for (const [dr, dc] of dirs){
+        let rr = r + dr, cc = c + dc;
+        while (dentro(rr, cc)){
+          const x = b[rr * 8 + cc];
+          if (x){ if (x === a || x === Q) return true; break; }
+          rr += dr; cc += dc;
+        }
+      }
+    }
+    return false;
+  },
+  rei(b, cor){ return b.indexOf(cor === 'w' ? 'K' : 'k'); },
+  depois(b, m){
+    const nb = b.slice(), x = nb[m.f];
+    nb[m.f] = '';
+    if (m.ep) nb[(m.f & 56) | (m.t & 7)] = '';
+    if (m.roque){
+      const lin = m.t & 56;
+      if ((m.t & 7) === 6){ nb[lin + 5] = nb[lin + 7]; nb[lin + 7] = ''; }
+      else { nb[lin + 3] = nb[lin]; nb[lin] = ''; }
+    }
+    nb[m.t] = m.promo ? (xCor(x) === 'w' ? m.promo.toUpperCase() : m.promo) : x;
+    return nb;
+  },
+  pseudo(s, f){
+    const b = s.b, x = b[f], cor = xCor(x), k = x.toLowerCase(), r = f >> 3, c = f & 7, out = [];
+    const add = (t, extra) => out.push(Object.assign({f, t}, extra));
+    if (k === 'p'){
+      const dir = cor === 'w' ? -1 : 1, ini = cor === 'w' ? 6 : 1, ult = cor === 'w' ? 0 : 7;
+      const peao = (t, extra) => { if ((t >> 3) === ult) for (const p of 'qrbn') add(t, Object.assign({promo: p}, extra)); else add(t, extra); };
+      const r1 = r + dir;
+      if (dentro(r1, c) && !b[r1 * 8 + c]){
+        peao(r1 * 8 + c);
+        if (r === ini && !b[(r + 2 * dir) * 8 + c]) add((r + 2 * dir) * 8 + c, {duplo: true});
+      }
+      for (const dc of [-1, 1]){
+        if (!dentro(r1, c + dc)) continue;
+        const t = r1 * 8 + c + dc;
+        if (b[t] && xCor(b[t]) !== cor) peao(t);
+        else if (t === s.ep && !b[t]) add(t, {ep: true});
+      }
+    } else if (k === 'n' || k === 'k'){
+      for (const [dr, dc] of (k === 'n' ? KN : KG)){
+        if (!dentro(r + dr, c + dc)) continue;
+        const t = (r + dr) * 8 + c + dc;
+        if (!b[t] || xCor(b[t]) !== cor) add(t);
+      }
+      if (k === 'k'){
+        const casa = cor === 'w' ? 60 : 4, op = oposta(cor), T = cor === 'w' ? 'R' : 'r';
+        const [lk, lq] = cor === 'w' ? ['K', 'Q'] : ['k', 'q'];
+        if (f === casa && !XZ.atacada(b, f, op)){
+          if (s.roque.includes(lk) && !b[f + 1] && !b[f + 2] && b[f + 3] === T && !XZ.atacada(b, f + 1, op) && !XZ.atacada(b, f + 2, op)) add(f + 2, {roque: true});
+          if (s.roque.includes(lq) && !b[f - 1] && !b[f - 2] && !b[f - 3] && b[f - 4] === T && !XZ.atacada(b, f - 1, op) && !XZ.atacada(b, f - 2, op)) add(f - 2, {roque: true});
+        }
+      }
+    } else {
+      const dirs = k === 'r' ? ORT : k === 'b' ? DIA : ORT.concat(DIA);
+      for (const [dr, dc] of dirs){
+        let rr = r + dr, cc = c + dc;
+        while (dentro(rr, cc)){
+          const t = rr * 8 + cc;
+          if (b[t]){ if (xCor(b[t]) !== cor) add(t); break; }
+          add(t); rr += dr; cc += dc;
+        }
+      }
+    }
+    return out;
+  },
+  legais(s){
+    const out = [];
+    for (let f = 0; f < 64; f++){
+      if (xCor(s.b[f]) !== s.turn) continue;
+      for (const m of XZ.pseudo(s, f)){
+        const nb = XZ.depois(s.b, m);
+        if (!XZ.atacada(nb, XZ.rei(nb, s.turn), oposta(s.turn))) out.push(m);
+      }
+    }
+    return out;
+  },
+  insuficiente(b){
+    const resto = [];
+    b.forEach((x, i) => { if (x && x.toLowerCase() !== 'k') resto.push([x.toLowerCase(), i]); });
+    if (!resto.length) return true;
+    if (resto.length === 1 && (resto[0][0] === 'b' || resto[0][0] === 'n')) return true;
+    if (resto.every(([k]) => k === 'b')){
+      const cores = new Set(resto.map(([, i]) => ((i >> 3) + (i & 7)) % 2));
+      return cores.size === 1;
+    }
+    return false;
+  },
+  // aplica um lance e já diz se a partida acabou
+  aplicar(s, m){
+    const b = s.b, x = b[m.f], cor = s.turn, cap = m.ep ? (cor === 'w' ? 'p' : 'P') : b[m.t];
+    const n = Object.assign({}, s, {b: XZ.depois(b, m), caps: {w: s.caps.w.slice(), b: s.caps.b.slice()}, keys: s.keys.slice()});
+    let ro = s.roque;
+    const tira = ch => { ro = ro.replace(ch, ''); };
+    if (x === 'K'){ tira('K'); tira('Q'); }
+    if (x === 'k'){ tira('k'); tira('q'); }
+    for (const sq of [m.f, m.t]){ if (sq === 63) tira('K'); if (sq === 56) tira('Q'); if (sq === 7) tira('k'); if (sq === 0) tira('q'); }
+    n.roque = ro;
+    n.ep = m.duplo ? (m.f + m.t) / 2 : -1;
+    n.half = (x.toLowerCase() === 'p' || cap) ? 0 : s.half + 1;
+    if (cap) n.caps[cor].push(cap.toLowerCase());
+    n.turn = oposta(cor);
+    n.last = {f: m.f, t: m.t};
+    n.check = XZ.atacada(n.b, XZ.rei(n.b, n.turn), cor);
+    const leg = XZ.legais(n);
+    const chave = XZ.chave(n, leg.some(l => l.ep));
+    n.keys.push(chave);
+    n.sfx = n.check ? 'check' : m.promo ? 'promo' : cap ? 'cap' : 'move';
+    n.res = null;
+    if (!leg.length) n.res = n.check ? {v: cor, por: 'Xeque-mate'} : {v: null, por: 'Afogamento: quem tinha a vez não tinha lance, sem estar em xeque'};
+    else if (XZ.insuficiente(n.b)) n.res = {v: null, por: 'Material insuficiente para dar xeque-mate'};
+    else if (n.half >= 100) n.res = {v: null, por: '50 lances sem captura nem movimento de peão'};
+    else if (n.keys.filter(k => k === chave).length >= 3) n.res = {v: null, por: 'A mesma posição se repetiu 3 vezes'};
+    return n;
+  }
+};
+
+// ---------- Dama (regras brasileiras) ----------
+// Peças: 'w'/'b' pedra branca/preta, 'W'/'B' dama. Só as casas azuis (escuras) são usadas.
+// Captura obrigatória, para frente e para trás; vale a lei da maioria (o lance que captura mais peças);
+// a dama anda e captura de longe (dama voadora). Pedras capturadas saem só no fim do lance.
+const dCor = x => x ? x.toLowerCase() : null;
+const dDama = x => x === 'W' || x === 'B';
+const DM = {
+  novo(){
+    const b = Array(64).fill('');
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if ((r + c) % 2){
+      if (r < 3) b[r * 8 + c] = 'b'; else if (r > 4) b[r * 8 + c] = 'w';
+    }
+    return {jogo: 'dama', b, turn: 'w', last: null, kmov: 0, res: null};
+  },
+  // sequências de captura a partir de sq (b sem a peça que está andando)
+  saltos(b, sq, x, tomadas){
+    const cor = dCor(x), r = sq >> 3, c = sq & 7, out = [];
+    for (const [dr, dc] of DIA){
+      if (!dDama(x)){
+        const r2 = r + 2 * dr, c2 = c + 2 * dc;
+        if (!dentro(r2, c2)) continue;
+        const s1 = (r + dr) * 8 + c + dc, s2 = r2 * 8 + c2;
+        if (b[s1] && dCor(b[s1]) !== cor && !tomadas.includes(s1) && !b[s2]) DM.seguir(b, s2, x, tomadas.concat(s1), out);
+      } else {
+        let rr = r + dr, cc = c + dc;
+        while (dentro(rr, cc) && !b[rr * 8 + cc]){ rr += dr; cc += dc; }
+        if (!dentro(rr, cc)) continue;
+        const s1 = rr * 8 + cc;
+        if (dCor(b[s1]) === cor || tomadas.includes(s1)) continue;
+        rr += dr; cc += dc;
+        while (dentro(rr, cc) && !b[rr * 8 + cc]){ DM.seguir(b, rr * 8 + cc, x, tomadas.concat(s1), out); rr += dr; cc += dc; }
+      }
+    }
+    return out;
+  },
+  seguir(b, pouso, x, tomadas, out){
+    const mais = DM.saltos(b, pouso, x, tomadas);
+    if (!mais.length) out.push({to: [pouso], cap: tomadas});
+    else for (const m of mais) out.push({to: [pouso, ...m.to], cap: m.cap});
+  },
+  legais(s){
+    const b = s.b, caps = [], simples = [];
+    for (let f = 0; f < 64; f++){
+      const x = b[f];
+      if (dCor(x) !== s.turn) continue;
+      const nb = b.slice(); nb[f] = '';
+      for (const m of DM.saltos(nb, f, x, [])) caps.push({f, to: m.to, cap: m.cap});
+    }
+    if (caps.length){
+      const mx = Math.max(...caps.map(m => m.cap.length));
+      return caps.filter(m => m.cap.length === mx);
+    }
+    for (let f = 0; f < 64; f++){
+      const x = b[f];
+      if (dCor(x) !== s.turn) continue;
+      const r = f >> 3, c = f & 7;
+      if (!dDama(x)){
+        const dr = s.turn === 'w' ? -1 : 1;
+        for (const dc of [-1, 1]) if (dentro(r + dr, c + dc) && !b[(r + dr) * 8 + c + dc]) simples.push({f, to: [(r + dr) * 8 + c + dc], cap: []});
+      } else {
+        for (const [dr, dc] of DIA){
+          let rr = r + dr, cc = c + dc;
+          while (dentro(rr, cc) && !b[rr * 8 + cc]){ simples.push({f, to: [rr * 8 + cc], cap: []}); rr += dr; cc += dc; }
+        }
+      }
+    }
+    return simples;
+  },
+  aplicar(s, m){
+    const n = Object.assign({}, s, {b: s.b.slice()});
+    const x = n.b[m.f], t = m.to[m.to.length - 1];
+    n.b[m.f] = '';
+    for (const c of m.cap) n.b[c] = '';
+    const ult = s.turn === 'w' ? 0 : 7;
+    const y = !dDama(x) && (t >> 3) === ult ? x.toUpperCase() : x;
+    n.b[t] = y;
+    n.kmov = dDama(x) && !m.cap.length ? s.kmov + 1 : 0;
+    n.turn = oposta(s.turn);
+    n.last = {f: m.f, t, via: m.to.slice(0, -1), cap: m.cap.slice()};
+    n.sfx = y !== x ? 'promo' : m.cap.length ? 'cap' : 'move';
+    n.res = null;
+    if (!DM.legais(n).length){
+      const restam = n.b.some(p => dCor(p) === n.turn);
+      n.res = {v: s.turn, por: restam ? 'O adversário ficou sem lances' : 'Capturou todas as peças'};
+    } else if (n.kmov >= 20) n.res = {v: null, por: '20 lances seguidos só de damas, sem captura'};
+    return n;
+  }
+};
+const REGRAS = {xadrez: XZ, dama: DM};
+// ===================== FIM REGRAS =====================
+
+// ---------- Estado ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const GLIFO = {k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟'};
+const VS = '︎';     // pede o desenho de texto (não o emoji) do símbolo
+const VALOR = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
+const NOME_JOGO = {xadrez: 'Xadrez', dama: 'Dama'};
+const SALVO = 'tabuleiro-mesa';
+
+const G = {jogo: 'xadrez', names: ['Jogador de baixo', 'Jogador de cima'], cor: ['w', 'b'], placar: [0, 0, 0]};
+let S = null;              // partida atual
+let H = [];                // lances anteriores (só no modo 1 celular, para o Desfazer)
+let sel = null;            // peça escolhida: {f} no xadrez, {f, path} na dama
+let MODE = 'mesa', ME = 0, NET = null, OV = null;
+let visto = null, fimVisto = null;   // último lance já animado/tocado e última partida cujo resultado já apareceu
+const online = () => MODE === 'online';
+const isHost = () => !online() || NET.role === 'host';
+const nm = p => G.names[p];
+const outro = p => 1 - p;
+const jogadorDa = cor => S.cor[0] === cor ? 0 : 1;
+const vezDe = () => jogadorDa(S.turn);
+const embaixo = () => online() ? ME : 0;
+const regras = () => REGRAS[S.jogo];
+const legais = () => S && !S.res ? regras().legais(S) : [];
+const corPeca = x => S.jogo === 'xadrez' ? xCor(x) : dCor(x);
+const corNome = c => c === 'w' ? 'brancas' : 'pretas';
+
+// ---------- Partida ----------
+function novaPartida(){
+  S = regras2(G.jogo).novo();
+  S.cor = G.cor.slice(); S.gid = Math.random().toString(36).slice(2, 8); S.lance = 0; S.offer = null;
+  H = []; sel = null; visto = S.lance; fimVisto = null;
+  hideOverlay(); salvar(); render(); sync(); keepAwake();
+}
+function regras2(j){ return REGRAS[j]; }
+
+function act(p, a){
+  if (!S) return;
+  if (a.t === 'move'){
+    if (S.res || jogadorDa(S.turn) !== p) return;
+    const m = acharLance(a.m);
+    if (!m) return;
+    if (!online()){ H.push(JSON.stringify(S)); if (H.length > 300) H.shift(); }
+    const n = regras().aplicar(S, m);
+    n.cor = S.cor; n.gid = S.gid; n.lance = S.lance + 1; n.offer = null;
+    S = n;
+    if (S.res) pontuar();
+  } else if (a.t === 'resign'){
+    if (S.res) return;
+    if (!online()) H.push(JSON.stringify(S));
+    S.res = {v: S.cor[outro(p)], por: `${nm(p)} desistiu`}; S.offer = null; S.sfx = 'end'; S.lance++;
+    pontuar();
+  } else if (a.t === 'draw'){             // empate combinado (mesmo celular)
+    if (S.res || online()) return;
+    H.push(JSON.stringify(S));
+    S.res = {v: null, por: 'Empate combinado'}; S.sfx = 'end'; S.lance++;
+    pontuar();
+  } else if (a.t === 'offer'){
+    if (S.res || S.offer != null) return;
+    S.offer = p;
+  } else if (a.t === 'accept'){
+    if (S.res || S.offer == null || S.offer === p) return;
+    S.res = {v: null, por: 'Empate combinado'}; S.offer = null; S.sfx = 'end'; S.lance++;
+    pontuar();
+  } else if (a.t === 'decline'){
+    if (S.offer == null || S.offer === p) return;
+    S.offer = null;
+  } else if (a.t === 'undo'){
+    if (online() || !H.length) return;
+    const ant = JSON.parse(H.pop());
+    if (S.res) desPontuar();
+    S = ant; S.sfx = 'undo'; visto = S.lance; fimVisto = null;
+    SFX.undo();
+  } else if (a.t === 'again'){
+    if (!S.res) return;
+    G.cor = [G.cor[1], G.cor[0]];         // quem jogou de brancas agora joga de pretas
+    return novaPartida();
+  }
+  sel = null;
+  salvar(); render(); sync();
+}
+function dispatch(p, a){
+  if (online() && NET.role === 'guest'){ NET.send({t: 'act', a}); return; }
+  act(p, a);
+}
+function acharLance(m){
+  if (!m) return null;
+  const leg = legais();
+  if (S.jogo === 'xadrez') return leg.find(l => l.f === m.f && l.t === m.t && (l.promo || null) === (m.promo || null)) || null;
+  return leg.find(l => l.f === m.f && Array.isArray(m.to) && l.to.length === m.to.length && l.to.every((t, i) => t === m.to[i])) || null;
+}
+function pontuar(){
+  if (S.res.v === null) G.placar[2]++;
+  else G.placar[jogadorDa(S.res.v)]++;
+}
+function desPontuar(){
+  if (S.res.v === null) G.placar[2]--;
+  else G.placar[jogadorDa(S.res.v)]--;
+}
+function salvar(){
+  if (online() || !S) return;
+  try { localStorage.setItem(SALVO, JSON.stringify({G, S, H: H.slice(-60)})); } catch (e) {}
+}
+function lerSalvo(){
+  try {
+    const d = JSON.parse(localStorage.getItem(SALVO) || 'null');
+    if (d && d.S && d.G && REGRAS[d.S.jogo] && Array.isArray(d.S.b) && d.S.b.length === 64) return d;
+  } catch (e) {}
+  return null;
+}
+
+// ---------- Toques no tabuleiro ----------
+$('#board').addEventListener('click', e => {
+  const q = e.target.closest('.sq');
+  if (!q || !S || S.res || OV) return;
+  const p = vezDe();
+  if (online()){
+    if (p !== ME) return aviso('Vez de ' + nm(p));
+    if (!(NET.conn && NET.conn.open)) return;
+  }
+  tocar(+q.dataset.sq, p);
+});
+function tocar(sq, p){
+  const leg = legais();
+  const x = S.b[sq];
+  if (S.jogo === 'xadrez'){
+    if (sel){
+      const ms = leg.filter(m => m.f === sel.f && m.t === sq);
+      if (ms.length){ sel = null; if (ms.length > 1) return escolherPromo(ms, p); return jogar(p, ms[0]); }
+    }
+    if (x && xCor(x) === S.turn){
+      if (sel && sel.f === sq){ sel = null; render(); return; }
+      sel = {f: sq}; SFX.tap();
+      if (!leg.some(m => m.f === sq)) aviso(S.check ? 'Saia do xeque!' : 'Essa peça não tem lance');
+    } else sel = null;
+    render();
+    return;
+  }
+  // dama: escolhe a pedra e depois cada casa onde ela pousa
+  if (sel){
+    const cand = leg.filter(m => m.f === sel.f && sel.path.every((t, i) => m.to[i] === t));
+    const prox = cand.map(m => m.to[sel.path.length]);
+    if (prox.includes(sq)){
+      sel.path.push(sq);
+      const feito = cand.find(m => m.to.length === sel.path.length && m.to.every((t, i) => t === sel.path[i]));
+      if (feito){ sel = null; semAnim = feito.to.length > 1; return jogar(p, feito); }
+      SFX.tap(); render(); return;
+    }
+    if (sel.path.length){ sel = null; render(); return; }   // no meio de uma captura: tocar fora recomeça
+  }
+  if (x && dCor(x) === S.turn){
+    if (sel && sel.f === sq){ sel = null; render(); return; }
+    if (leg.some(m => m.f === sq)){ sel = {f: sq, path: []}; SFX.tap(); }
+    else { sel = null; aviso(leg.length && leg[0].cap.length ? `Captura obrigatória! Capture ${leg[0].cap.length > 1 ? leg[0].cap.length + ' peças' : 'a peça'}` : 'Essa pedra não tem lance'); }
+  } else sel = null;
+  render();
+}
+let semAnim = false;
+function jogar(p, m){
+  dispatch(p, {t: 'move', m: S.jogo === 'xadrez' ? {f: m.f, t: m.t, promo: m.promo || null} : {f: m.f, to: m.to}});
+  if (online() && NET.role === 'guest') render();
+}
+function escolherPromo(ms, p){
+  const cor = S.turn, cls = cor === 'w' ? 'xw' : 'xb';
+  const virar = !online() && p === 1;
+  overlay(`<div class="${virar ? 'flipbox' : ''}"><div class="panel">
+    <div class="big-turn">Promover o peão a…</div>
+    <div class="promo">${'qrbn'.split('').map(k => `<button class="${cls}" data-k="${k}" aria-label="${{q: 'Dama', r: 'Torre', b: 'Bispo', n: 'Cavalo'}[k]}"><span>${GLIFO[k] + VS}</span></button>`).join('')}</div>
+    <button class="btn cancel">Cancelar</button></div></div>`, 'promo');
+  document.querySelectorAll('#overlay [data-k]').forEach(b => b.onclick = () => {
+    hideOverlay(); jogar(p, ms.find(m => m.promo === b.dataset.k));
+  });
+  $('#overlay .cancel').onclick = () => { hideOverlay(); render(); };
+}
+
+// ---------- Desenho ----------
+function tamanho(){
+  const m = $('#mid');
+  const w = Math.max(160, Math.floor(Math.min(m.clientWidth, m.clientHeight, 600) / 8) * 8);
+  document.documentElement.style.setProperty('--bw', w + 'px');
+}
+addEventListener('resize', () => { if (S) tamanho(); });
+
+function render(){
+  if (!S) return;
+  $('#app').classList.toggle('online', online());
+  barra($('#barB'), embaixo());
+  barra($('#barT'), outro(embaixo()));
+  tamanho();
+  tabuleiro();
+  novidades();
+}
+
+function barra(el, p){
+  const cor = S.cor[p], vez = !S.res && S.turn === cor, op = oposta(cor);
+  let info = '';
+  if (S.jogo === 'xadrez'){
+    const tomadas = S.caps[cor].slice().sort((a, b) => VALOR[b] - VALOR[a]);
+    const mat = c => S.b.reduce((t, x) => t + (x && xCor(x) === c ? VALOR[x.toLowerCase()] : 0), 0);
+    const dif = mat(cor) - mat(op);
+    info = tomadas.length ? `<span class="caps ${op === 'w' ? 'xw' : 'xb'}">${tomadas.map(k => GLIFO[k] + VS).join('')}</span>${dif > 0 ? `<b class="adv">+${dif}</b>` : ''}`
+                          : `<span>${corNome(cor)}</span>`;
+  } else {
+    const n = S.b.filter(x => dCor(x) === cor).length, d = S.b.filter(x => dCor(x) === cor && dDama(x)).length;
+    info = `<span>${corNome(cor)} · ${n} ${n === 1 ? 'peça' : 'peças'}${d ? ` · ${d} ${d === 1 ? 'dama' : 'damas'}` : ''}</span>`;
+  }
+  let tag = '';
+  if (S.res) tag = S.res.v === cor ? '<span class="tag win">Venceu!</span>' : S.res.v === null ? '<span class="tag soft">Empate</span>' : '';
+  else if (vez){
+    const leg = S.jogo === 'dama' ? legais() : null;
+    tag = S.check ? '<span class="tag bad">Xeque!</span>'
+        : leg && leg.length && leg[0].cap.length ? '<span class="tag warn">Capture!</span>'
+        : `<span class="tag">${online() && p !== ME ? 'Vez dele' : 'Sua vez'}</span>`;
+  }
+  let oferta = '';
+  if (online() && !S.res && S.offer != null){
+    if (p === ME && S.offer !== ME) oferta = `<div class="offer"><button class="yes" data-o="accept">Aceito empate</button><button class="no" data-o="decline">Não</button></div>`;
+    else if (p === ME) tag += '<span class="tag soft">Empate proposto</span>';
+  }
+  const menu = !online() || p === ME ? `<button class="menu-btn" data-menu="${p}" aria-label="Opções de ${esc(nm(p))}">☰</button>` : '';
+  el.innerHTML = `<div class="who"><div class="l1"><i class="dot ${cor}"></i><span class="nm">${esc(nm(p))}</span>${tag}</div><div class="info">${info}</div></div>${oferta}${menu}`;
+  el.classList.toggle('turn', vez);
+}
+for (const id of ['#barB', '#barT']){
+  $(id).addEventListener('click', e => {
+    const m = e.target.closest('[data-menu]');
+    if (m) return menu(+m.dataset.menu);
+    const o = e.target.closest('[data-o]');
+    if (o) dispatch(ME, {t: o.dataset.o});
+  });
+}
+
+function tabuleiro(){
+  const viraTab = S.cor[embaixo()] === 'b';            // quem está embaixo vê as próprias peças perto de si
+  const corCima = S.cor[outro(embaixo())];
+  const leg = legais();
+  const alvos = new Map(), deve = new Set();
+  let b = S.b, fantasma = -1, some = new Set();
+  if (S.jogo === 'xadrez'){
+    if (sel) for (const m of leg) if (m.f === sel.f) alvos.set(m.t, b[m.t] || m.ep ? 'cp' : 'mv');
+  } else {
+    if (sel){
+      const cand = leg.filter(m => m.f === sel.f && sel.path.every((t, i) => m.to[i] === t));
+      for (const m of cand) alvos.set(m.to[sel.path.length], 'mv');
+      if (sel.path.length){                                // mostra a pedra no meio do caminho
+        b = b.slice(); const x = b[sel.f]; b[sel.f] = ''; b[sel.path[sel.path.length - 1]] = x;
+        fantasma = sel.f;
+        if (cand[0]) cand[0].cap.slice(0, sel.path.length).forEach(c => some.add(c));
+      }
+    } else if (leg.length && leg[0].cap.length && (!online() || vezDe() === ME)) leg.forEach(m => deve.add(m.f));
+  }
+  const rei = S.jogo === 'xadrez' && S.check ? XZ.rei(S.b, S.turn) : -1;
+  let h = '';
+  for (let v = 0; v < 64; v++){
+    const sq = viraTab ? 63 - v : v, r = sq >> 3, c = sq & 7, vr = v >> 3, vc = v & 7;
+    const cls = ['sq', (r + c) % 2 ? 'd' : 'l'];
+    if (S.last && (sq === S.last.f || sq === S.last.t)) cls.push('last');
+    if (sel && sq === (S.jogo === 'dama' && sel.path.length ? sel.path[sel.path.length - 1] : sel.f)) cls.push('sel');
+    if (sq === rei) cls.push('chk');
+    if (alvos.has(sq)) cls.push(alvos.get(sq));
+    let inner = '';
+    const x = b[sq];
+    if (x){
+      const cor = corPeca(x), rot = !online() && cor === corCima ? ' rot' : '';
+      if (S.jogo === 'xadrez') inner = `<div class="pc ${cor === 'w' ? 'xw' : 'xb'}${rot}"><span>${GLIFO[x.toLowerCase()] + VS}</span></div>`;
+      else inner = `<div class="pc${rot}${some.has(sq) ? ' gone' : ''}"><div class="dm ${cor}${deve.has(sq) ? ' must' : ''}"><span>${dDama(x) ? '♛' + VS : ''}</span></div></div>`;
+    } else if (sq === fantasma && S.jogo === 'dama'){
+      const y = S.b[sel.f];
+      inner = `<div class="pc ghost"><div class="dm ${dCor(y)}"></div></div>`;
+    }
+    if (S.jogo === 'xadrez'){
+      if (vc === 0) inner += `<span class="co r">${8 - r}</span>`;
+      if (vr === 7) inner += `<span class="co f">${'abcdefgh'[c]}</span>`;
+    }
+    h += `<div class="${cls.join(' ')}" data-sq="${sq}">${inner}</div>`;
+  }
+  $('#board').innerHTML = h;
+}
+
+// Som, animação do lance e tela de fim: uma vez por novidade
+function novidades(){
+  if (S.lance !== visto){
+    visto = S.lance;
+    if (S.last && S.sfx !== 'end' && S.sfx !== 'undo' && !semAnim) animar(S.last.f, S.last.t);
+    semAnim = false;
+    const som = SFX[S.res ? 'end' : S.sfx];
+    if (S.res){ (S.sfx === 'check' || S.sfx === 'cap' ? SFX[S.sfx] : SFX.move)(); }
+    else if (som) som();
+    if (S.res){
+      setTimeout(() => { if (S.res && fimVisto !== S.gid + S.lance){ fimVisto = S.gid + S.lance; S.res.v === null ? SFX.draw() : SFX.win(); if (S.res.v !== null) confetti(); mostrarFim(); } }, 900);
+    } else if (S.jogo === 'xadrez' && S.check) aviso('Xeque!', true);
+  }
+}
+function animar(f, t){
+  const vira = S.cor[embaixo()] === 'b';
+  const vf = vira ? 63 - f : f, vt = vira ? 63 - t : t;
+  const el = document.querySelector(`#board [data-sq="${t}"] .pc`);
+  if (!el || !el.animate || !FXOK) return;
+  const dx = (vf & 7) - (vt & 7), dy = (vf >> 3) - (vt >> 3);
+  el.style.zIndex = 4;
+  el.animate([{transform: `translate(${dx * 100}%,${dy * 100}%)`}, {transform: 'none'}], {duration: 220, easing: 'cubic-bezier(.2,.8,.3,1)'});
+}
+
+// ---------- Telas ----------
+function overlay(html, kind){ $('#overlay').innerHTML = html; $('#overlay').classList.add('on'); OV = kind; }
+function hideOverlay(){ $('#overlay').classList.remove('on'); OV = null; }
+const LOGO = `<div class="logo"><div class="lic"><span>♟️</span></div>Tabuleiro</div>`;
+
+function placarTxt(){
+  return `<div class="totais"><span>${esc(nm(0))} <b>${G.placar[0]}</b></span><span>${esc(nm(1))} <b>${G.placar[1]}</b></span>${G.placar[2] ? `<span>Empates <b>${G.placar[2]}</b></span>` : ''}</div>`;
+}
+function mostrarFim(){
+  if (!S || !S.res) return;
+  const v = S.res.v, w = v === null ? -1 : jogadorDa(v);
+  const head = `${LOGO}
+    <div class="winner">${w < 0 ? 'Empate! 🤝' : `<b>${esc(nm(w))}</b> venceu! 🏆`}</div>
+    <div class="muted">${esc(S.res.por)}</div>${placarTxt()}`;
+  const botoes = `<button class="btn primary again">Jogar de novo</button>
+    <button class="btn see">Ver o tabuleiro</button>
+    <button class="btn leave">${online() ? 'Sair da sala' : 'Menu de jogos'}</button>`;
+  const dica = `<div class="muted">Na próxima, as cores trocam.</div>`;
+  if (online()) overlay(`<div class="panel">${head}${botoes}${dica}</div>`, 'end');
+  else {
+    const panel = `<div class="panel">${head}${botoes}</div>`;
+    overlay(`<div class="dual"><div class="flip">${panel}</div>${panel}</div>`, 'end');
+  }
+  document.querySelectorAll('#overlay .again').forEach(b => b.onclick = () => dispatch(online() ? ME : 0, {t: 'again'}));
+  document.querySelectorAll('#overlay .see').forEach(b => b.onclick = () => { hideOverlay(); render(); });
+  document.querySelectorAll('#overlay .leave').forEach(b => b.onclick = () => leave(true));
+}
+
+function menu(p){
+  if (!S) return;
+  const mesa = !online(), virar = mesa && p === 1;
+  const itens = [];
+  if (S.res) itens.push(['result', '🏁 Ver resultado', 'primary']);
+  else {
+    if (mesa && H.length) itens.push(['undo', '↩️ Desfazer o último lance', '']);
+    if (mesa) itens.push(['draw', '🤝 Empate combinado', '']);
+    else if (S.offer == null) itens.push(['offer', '🤝 Propor empate', '']);
+    itens.push(['resign', '🏳️ Desistir', '']);
+  }
+  if (online() && NET.role === 'host') itens.push(['invite', '📲 Mostrar o convite', '']);
+  itens.push(['close', 'Continuar jogando', S.res ? '' : 'primary']);
+  itens.push(['leave', online() ? 'Sair da sala' : 'Menu de jogos', '']);
+  const caixa = conteudo => overlay(`<div class="${virar ? 'flipbox' : ''}"><div class="panel">${conteudo}</div></div>`, 'menu');
+  caixa(`${LOGO}<div class="muted">${NOME_JOGO[S.jogo]} · ${esc(nm(p))} (${corNome(S.cor[p])})</div>${placarTxt()}
+    ${itens.map(([k, t, c]) => `<button class="btn ${c}" data-m="${k}">${t}</button>`).join('')}
+    ${mesa ? '<div class="muted">A partida fica guardada neste celular se você sair.</div>' : ''}`);
+  const confirmar = (titulo, texto, sim, fazer) => {
+    caixa(`<div class="big-turn">${titulo}</div><div class="muted">${texto}</div>
+      <button class="btn danger" data-c="yes">${sim}</button><button class="btn" data-c="no">Voltar</button>`);
+    $('#overlay [data-c="yes"]').onclick = () => { hideOverlay(); fazer(); };
+    $('#overlay [data-c="no"]').onclick = () => menu(p);
+  };
+  document.querySelectorAll('#overlay [data-m]').forEach(b => b.onclick = () => {
+    const k = b.dataset.m;
+    if (k === 'close'){ hideOverlay(); render(); }
+    else if (k === 'result') mostrarFim();
+    else if (k === 'undo'){ hideOverlay(); dispatch(p, {t: 'undo'}); }
+    else if (k === 'draw') confirmar('Empate?', 'Os dois concordam em encerrar a partida empatada?', 'Sim, empate', () => dispatch(p, {t: 'draw'}));
+    else if (k === 'offer'){ hideOverlay(); dispatch(p, {t: 'offer'}); aviso('Proposta de empate enviada'); }
+    else if (k === 'resign') confirmar('Desistir?', `${esc(nm(outro(p)))} ganha a partida.`, 'Sim, desistir', () => dispatch(p, {t: 'resign'}));
+    else if (k === 'invite') showLobby();
+    else if (k === 'leave'){
+      if (mesa) leave(true);
+      else confirmar('Sair da sala?', 'A partida acaba para os dois.', 'Sair', () => leave(false));
+    }
+  });
+}
+
+function aviso(text, forte){
+  const box = $('#pop'), el = box.firstElementChild;
+  box.classList.toggle('flip', !online() && S && vezDe() === 1);
+  el.textContent = text;
+  el.style.fontSize = forte ? '58px' : '30px';
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  if (!forte){ SFX.bad(); const b = $('#board'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
+}
+
+// ---------- Confete ----------
+const FXOK = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const CORES = ['#5BCEFA', '#F5A9B8', '#FFFFFF', '#FF218C', '#21B1FF', '#FFD800'];
+let live = 0;
+function burst(x, y, n = 60, power = 2){
+  const layer = $('#fx');
+  if (!FXOK || !layer.animate) return;
+  n = Math.min(n, 300 - live);
+  for (let i = 0; i < n; i++){
+    const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * 6) * power;
+    let vx = Math.cos(a) * sp, vy = Math.sin(a) * sp - 2 * power, px = 0, py = 0, rot = Math.random() * 6, life = 1;
+    const vr = Math.random() * .4 - .2, decay = .012 + Math.random() * .016, size = 4 + Math.random() * 6;
+    const frames = Math.ceil(1 / decay), kf = [];
+    for (let f = 0; f <= frames; f++){
+      if (f % 4 === 0 || f === frames) kf.push({transform: `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${rot.toFixed(2)}rad)`, opacity: Math.max(life, 0)});
+      vy += .18; vx *= .985; px += vx; py += vy; life -= decay; rot += vr;
+    }
+    const el = document.createElement('i');
+    el.style.cssText = `left:${x}px;top:${y}px;width:${size}px;height:${size / 2}px;background:${CORES[Math.floor(Math.random() * CORES.length)]}`;
+    layer.appendChild(el); live++;
+    const anim = el.animate(kf, {duration: frames * 16.7, easing: 'linear'});
+    anim.onfinish = anim.oncancel = () => { el.remove(); live--; };
+  }
+}
+function confetti(){
+  const w = innerWidth, h = innerHeight;
+  [[w * .2, h * .5], [w * .8, h * .5], [w * .5, h * .3], [w * .5, h * .7]].forEach(([x, y], i) => setTimeout(() => burst(x, y, 70, 2), i * 160));
+}
+
+// ---------- Sons (gerados na hora, funcionam offline) ----------
+const SFX = (() => {
+  let ac = null, on = true;
+  try { on = localStorage.getItem('sobra-som') !== 'off'; } catch (e) {}
+  function ctx(){
+    if (!ac){ const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function tone(f, d = .12, type = 'sine', v = .2, t = 0, f2 = null){
+    if (!on) return; const a = ctx(); if (!a) return;
+    const s0 = a.currentTime + t, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, s0);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, s0 + d);
+    g.gain.setValueAtTime(.0001, s0); g.gain.exponentialRampToValueAtTime(v, s0 + .012); g.gain.exponentialRampToValueAtTime(.0001, s0 + d);
+    o.connect(g).connect(a.destination); o.start(s0); o.stop(s0 + d + .03);
+  }
+  const vib = p => { if (!on) return; try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+  return {
+    get on(){ return on; },
+    set(v){ on = v; try { localStorage.setItem('sobra-som', v ? 'on' : 'off'); } catch (e) {} if (v) tone(660, .12, 'triangle', .18); },
+    unlock(){ if (on) ctx(); },
+    tap(){ tone(900, .03, 'sine', .07); },
+    move(){ tone(520, .06, 'triangle', .18); tone(380, .08, 'triangle', .12, .04); vib(15); },
+    cap(){ tone(320, .08, 'square', .1); tone(190, .16, 'triangle', .2, .05); vib(40); },
+    check(){ tone(880, .1, 'square', .1); tone(660, .18, 'square', .1, .1); vib([40, 40, 40]); },
+    promo(){ [523, 659, 784, 1047].forEach((f, i) => tone(f, .12, 'triangle', .16, i * .06)); vib(50); },
+    undo(){ tone(600, .12, 'triangle', .12, 0, 380); },
+    bad(){ tone(180, .15, 'sawtooth', .1); vib(60); },
+    win(){ [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .22, 'triangle', .18, i * .12)); },
+    draw(){ tone(440, .3, 'triangle', .15); tone(554, .3, 'triangle', .12, .18); },
+    join(){ [392, 523, 659].forEach((f, i) => tone(f, .18, 'triangle', .18, i * .1)); vib(80); }
+  };
+})();
+
+// ---------- Rede (modo 2 celulares) ----------
+// Quem cria a sala confere as regras; o outro celular manda os lances e recebe o tabuleiro.
+const PREFIXO = 'tabuleiro-jogo-';
+const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const novoCodigo = () => Array.from({length: 5}, () => ALFABETO[Math.floor(Math.random() * ALFABETO.length)]).join('');
+const PARAMS = new URLSearchParams(location.search);
+function peerOpts(){
+  const ps = PARAMS.get('ps');                       // só para testes com servidor local: ?ps=host:porta
+  if (!ps) return {debug: 0, config: {iceServers: ICE}};
+  const [host, port] = ps.split(':');
+  return {host, port: +port, path: '/', secure: false, debug: 0, config: {iceServers: ICE}};
+}
+function inviteUrl(code){
+  const u = new URL(location.pathname, location.origin);
+  u.searchParams.set('sala', code);
+  if (PARAMS.get('ps')) u.searchParams.set('ps', PARAMS.get('ps'));
+  return u.toString();
+}
+function loadScript(src){
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail;
+    document.head.appendChild(s);
+  });
+}
+// Batida de coração econômica: um sinal a cada 5 s, só quando este celular não mandou nada nos últimos segundos.
+// Sem sinal por 15 s = caiu.
+const BATIDA = 5000, QUEDA = 15000;
+function marca(conn){
+  if (conn && !conn._marca){ const env = conn.send.bind(conn); conn.send = m => { conn.sentAt = Date.now(); return env(m); }; conn._marca = true; }
+  return conn;
+}
+function batida(conn){ if (conn && conn.open && Date.now() - (conn.sentAt || 0) >= BATIDA - 500) conn.send({t: 'ping'}); }
+// STUN descobre o endereço de cada celular; TURN retransmite quando a ligação direta é bloqueada.
+let ICE = [
+  // servidor de retransmissão próprio (Metered, plano grátis de 500 MB por mês)
+  {urls: 'stun:stun.relay.metered.ca:80'},
+  {urls: ['turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:80?transport=tcp',
+          'turn:global.relay.metered.ca:443', 'turns:global.relay.metered.ca:443?transport=tcp'],
+   username: '905f83df5d1e1e1c1c0b371e', credential: 'e/IKH1/HWYj5KYm7'},
+  {urls: 'stun:stun.l.google.com:19302'},
+  {urls: 'stun:stun.cloudflare.com:3478'},
+  {urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp'}
+];
+async function loadNet(){ await loadScript('vendor/peerjs.min.js'); await loadScript('vendor/qrcode.js'); }
+
+function sync(){
+  if (!NET || NET.role !== 'host' || !S) return;
+  if (NET.conn && NET.conn.open) NET.conn.send({t: 'state', s: S, g: {names: G.names, placar: G.placar, jogo: G.jogo}});
+}
+function applyState(m){
+  if (NET){ NET.gotState = true; clearTimeout(NET.t3); }
+  G.names = m.g.names; G.placar = m.g.placar; G.jogo = m.g.jogo;
+  const novo = !S || S.gid !== m.s.gid;
+  if (novo){ sel = null; visto = m.s.lance; fimVisto = m.s.res ? m.s.gid + m.s.lance : null; }
+  else if (sel && S.lance !== m.s.lance) sel = null;
+  S = m.s;
+  if (OV && OV !== 'end' && OV !== 'menu' && OV !== 'promo') hideOverlay();
+  if (OV === 'end' && !S.res) hideOverlay();
+  render();
+  if (novo && !S.res && S.lance === 0) SFX.join();
+  keepAwake();
+}
+
+async function createRoom(name){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Criando a sala…</div></div>`, 'net');
+  try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Abra o jogo com internet uma vez e tente de novo.'); }
+  MODE = 'online'; ME = 0;
+  G.names = [name, 'Convidado']; G.cor = ['w', 'b']; G.placar = [0, 0, 0];
+  const code = novoCodigo();
+  const peer = new Peer(PREFIXO + code, peerOpts());
+  NET = {role: 'host', peer, conn: null, code, last: 0, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
+  peer.on('open', () => showLobby());
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id'){ peer.destroy(); createRoom(name); }
+    else if (!S) netError(netMsg(err));
+  });
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
+  peer.on('connection', conn => {
+    marca(conn);
+    if (NET.conn && NET.conn.open && Date.now() - NET.last < QUEDA){   // sala cheia
+      conn.on('open', () => { conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); });
+      return;
+    }
+    NET.conn = conn; NET.last = Date.now();
+    conn.on('data', m => onHostData(conn, m));
+    conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
+  });
+}
+function onHostData(conn, m){
+  if (!m || conn !== NET.conn) return;
+  NET.last = Date.now();
+  if (m.t === 'ping') return;
+  if (m.t === 'hello'){
+    G.names[1] = String(m.name || 'Convidado').slice(0, 14);
+    SFX.join(); keepAwake();
+    if (!S) novaPartida();
+    else { if (OV === 'lobby' || OV === 'net') hideOverlay(); render(); }
+    sync();
+  } else if (m.t === 'act' && m.a) act(1, m.a);
+}
+
+async function joinRoom(code, name){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Entrando na sala ${esc(code)}…</div><button class="btn leave">Cancelar</button></div>`, 'net');
+  $('#overlay .leave').onclick = () => leave(false);
+  try { await loadNet(); } catch (e) { return netError('Não consegui carregar a parte online. Confira a internet.'); }
+  MODE = 'online'; ME = 1;
+  try { localStorage.setItem('sobra-nome', name); } catch (e) {}
+  const peer = new Peer(undefined, peerOpts());
+  NET = {role: 'guest', peer, conn: null, code, name, last: 0, send: m => NET.conn && NET.conn.open && NET.conn.send(m)};
+  NET.t1 = setTimeout(() => { if (!peer.open) netError('O servidor de conexão não respondeu. Confira a internet deste celular e tente de novo.', true); }, 12000);
+  peer.on('open', () => { clearTimeout(NET.t1); connectToHost(); });
+  peer.on('error', err => netError(err.type === 'peer-unavailable'
+    ? 'Sala não encontrada. Confira o código, ou peça para a outra pessoa criar uma sala nova.' : netMsg(err)));
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
+}
+function connectToHost(){
+  if (!NET || NET.role !== 'guest' || NET.peer.destroyed) return;
+  if (NET.peer.disconnected) NET.peer.reconnect();
+  const conn = marca(NET.peer.connect(PREFIXO + NET.code, {reliable: true, serialization: 'json'}));
+  const falhaLigacao = () => {
+    if (NET.conn !== conn || NET.gotState) return;
+    clearTimeout(NET.t2); NET.conn = null; try { conn.close(); } catch (e) {}
+    netError('Os celulares se encontraram, mas não conseguiram se ligar. A rede de um deles pode estar bloqueando a conexão. Tentem de novo e, se continuar, troquem a rede de um dos celulares (Wi-Fi ou dados móveis).', true);
+  };
+  clearTimeout(NET.t2); NET.gotState = false;
+  NET.t2 = setTimeout(() => { if (!conn.open) falhaLigacao(); }, 15000);
+  conn.on('iceStateChanged', st => { if (st === 'failed') falhaLigacao(); });
+  NET.conn = conn;
+  conn.on('open', () => {
+    clearTimeout(NET.t2); NET.last = Date.now(); conn.send({t: 'hello', name: NET.name});
+    NET.t3 = setTimeout(() => { if (NET.conn === conn && !NET.gotState) netError('Os celulares se ligaram, mas a sala não respondeu. Confira se quem criou a sala está com o jogo aberto na tela.', true); }, 8000);
+  });
+  conn.on('data', m => {
+    NET.last = Date.now();
+    if (m && m.t === 'state') applyState(m);
+    else if (m && m.t === 'full') netError('Essa sala já tem dois jogadores.');
+  });
+  conn.on('close', () => { if (NET.conn === conn){ NET.conn = null; onDrop(); } });
+}
+function onDrop(){
+  if (!NET) return;
+  if (NET.role === 'guest'){
+    overlay(`<div class="panel">${LOGO}<div class="big-turn">A conexão caiu</div>
+      <div class="muted">Confira a internet dos dois celulares. A partida continua de onde parou.</div>
+      <button class="btn primary retry">Reconectar</button><button class="btn leave">Sair da sala</button></div>`, 'net');
+    $('#overlay .retry').onclick = () => { overlay(`<div class="panel">${LOGO}<div class="big-turn">Reconectando…</div></div>`, 'net'); connectToHost(); };
+    $('#overlay .leave').onclick = () => leave(false);
+  } else if (S){
+    showLobby(`${nm(1)} saiu da partida. Quando abrir o link de novo, o jogo continua de onde parou.`);
+  }
+}
+function netMsg(err){
+  if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type))
+    return 'Sem conexão com o servidor. O modo 2 celulares precisa de internet para conectar.';
+  if (err.type === 'browser-incompatible') return 'Este navegador não suporta o modo 2 celulares.';
+  return 'Algo deu errado na conexão (' + err.type + ').';
+}
+function netError(msg, retry){
+  overlay(`<div class="panel">${LOGO}<div class="big-turn">Ops</div><div class="muted">${esc(msg)}</div>
+    ${retry ? '<button class="btn primary again-net">Tentar de novo</button>' : ''}
+    <button class="btn ${retry ? '' : 'primary'} leave">Voltar ao início</button></div>`, 'net');
+  const again = $('#overlay .again-net');
+  if (again) again.onclick = () => location.reload();
+  $('#overlay .leave').onclick = () => leave(false);
+}
+function leave(toMenu){
+  try { NET && NET.peer && NET.peer.destroy(); } catch (e) {}
+  const ps = PARAMS.get('ps') ? '?ps=' + PARAMS.get('ps') : '';
+  location.href = (toMenu && !online() ? './' : location.pathname) + ps;
+}
+function showLobby(aviso){
+  const url = inviteUrl(NET.code);
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const jogo = NOME_JOGO[G.jogo].toLowerCase();
+  const zap = 'https://wa.me/?text=' + encodeURIComponent(`Bora jogar ${jogo}? Entra na minha sala: ${url}`);
+  const conectado = NET.conn && NET.conn.open;
+  overlay(`<div class="panel">${LOGO}
+    <div class="muted">${aviso ? esc(aviso) : `Partida de <b>${jogo}</b>. Peça para a outra pessoa apontar a câmera do celular para o código, ou envie o link.`}</div>
+    <div class="qr">${q.createSvgTag({cellSize: 4, margin: 2, scalable: true})}</div>
+    <div class="muted">Código da sala</div>
+    <div class="code">${esc(NET.code)}</div>
+    <div class="row"><a class="btn zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a><button class="btn copy">Copiar link</button></div>
+    ${conectado ? '<button class="btn primary back">Voltar à partida</button>' : '<div><b>Aguardando o outro jogador</b><span class="dots"></span></div>'}
+    <button class="btn leave">${S ? 'Sair da sala' : 'Cancelar'}</button></div>`, 'lobby');
+  $('#overlay .copy').onclick = async e => {
+    try { await navigator.clipboard.writeText(url); e.target.textContent = 'Link copiado!'; }
+    catch (err) { prompt('Copie o link:', url); }
+  };
+  const back = $('#overlay .back');
+  if (back) back.onclick = () => { hideOverlay(); render(); };
+  $('#overlay .leave').onclick = () => leave(false);
+}
+
+setInterval(() => {
+  if (!NET || !NET.conn || !NET.conn.open) return;
+  try { batida(NET.conn); } catch (e) {}
+  if (Date.now() - (NET.last || Date.now()) > QUEDA){
+    const c = NET.conn; NET.conn = null;
+    try { c.close(); } catch (e) {}
+    onDrop();
+  }
+}, BATIDA);
+addEventListener('pagehide', () => { try { NET && NET.conn && NET.conn.close(); } catch (e) {} });
+
+let wake = null;
+async function keepAwake(){
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wake){
+    wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; });
+  } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (S) keepAwake();
+  if (online() && NET && NET.role === 'guest' && S && !(NET.conn && NET.conn.open)) connectToHost();
+});
+
+// ---------- Tela inicial ----------
+const REGRAS_TXT = {
+  xadrez: `<b>Xadrez:</b> toque numa peça e depois na casa de destino. Vale tudo do xadrez oficial: roque, <i>en passant</i>, promoção do peão e empate por afogamento, repetição ou 50 lances. As brancas começam.`,
+  dama: `<b>Dama (regras brasileiras):</b> as pedras andam uma casa na diagonal, para a frente. <b>Capturar é obrigatório</b>, para a frente ou para trás, e vale a <b>lei da maioria</b>: se houver mais de um jeito, é obrigatório o que captura mais peças. Pedra que chega à última linha vira <b>dama</b>, que anda e captura de longe. As brancas começam.`
+};
+function start(){
+  const salaConvite = (PARAMS.get('sala') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  let nomeSalvo = '';
+  try { nomeSalvo = localStorage.getItem('sobra-nome') || ''; } catch (e) {}
+  const som = `<div class="themes" role="radiogroup" aria-label="Som">
+      <button data-sound-pick="on" role="radio">🔊 Som ligado</button>
+      <button data-sound-pick="off" role="radio">🔇 Sem som</button></div>`;
+  if (salaConvite){
+    overlay(`<div class="panel">${LOGO}
+      <div class="big-turn">Convite para a sala <b>${esc(salaConvite)}</b></div>
+      <div class="muted">Quem criou a sala já escolheu entre xadrez e dama.</div>
+      ${som}
+      <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
+      <button class="btn primary" id="joinBtn">Entrar na sala</button>
+      <a class="btn" href="./">Ver todos os jogos</a></div>`, 'start');
+    $('#joinBtn').onclick = () => { SFX.unlock(); joinRoom(salaConvite, $('#myName').value.trim() || 'Convidado'); };
+  } else {
+    const salvo = lerSalvo();
+    const continuar = salvo && !salvo.S.res
+      ? `<button class="btn resume" id="resumeBtn">▶ Continuar: ${NOME_JOGO[salvo.S.jogo]} · ${esc(salvo.G.names[0])} × ${esc(salvo.G.names[1])}</button>` : '';
+    overlay(`<div class="panel"><a class="backlink" href="./">← Todos os jogos</a>${LOGO}
+      <div class="muted">Xadrez ou dama, no tabuleiro azul e rosa</div>
+      ${som}
+      <div class="lbl">Jogo</div>
+      <div class="themes game" role="tablist" aria-label="Jogo">
+        <button data-game-pick="xadrez" role="tab">♟️ Xadrez</button>
+        <button data-game-pick="dama" role="tab">👑 Dama</button>
+      </div>
+      <div class="lbl">Como jogar</div>
+      <div class="themes" role="tablist" aria-label="Modo">
+        <button data-mode-pick="mesa" role="tab">📱 1 celular</button>
+        <button data-mode-pick="online" role="tab">📲 2 celulares</button>
+      </div>
+      <div class="stack" id="modeMesa">
+        ${continuar}
+        <div class="muted">Celular deitado na mesa entre os dois · funciona sem internet</div>
+        <input id="n2" maxlength="14" placeholder="Jogador de cima" value="${salvo ? esc(salvo.G.names[1] === 'Jogador de cima' ? '' : salvo.G.names[1]) : ''}">
+        <input id="n1" maxlength="14" placeholder="Jogador de baixo" value="${salvo ? esc(salvo.G.names[0] === 'Jogador de baixo' ? '' : salvo.G.names[0]) : ''}">
+        <button class="btn primary" id="startBtn">Começar partida nova</button>
+      </div>
+      <div class="stack" id="modeOnline" hidden>
+        <div class="muted">Cada um no seu celular · precisa de internet só para conectar</div>
+        <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
+        <button class="btn primary" id="createBtn">Criar sala</button>
+        <div class="or">ou entre com um código</div>
+        <div class="row"><input id="codeIn" maxlength="5" placeholder="Código" autocapitalize="characters" autocomplete="off"><button class="btn" id="enterBtn">Entrar</button></div>
+      </div>
+      <div class="rules" id="rulesTxt"></div></div>`, 'start');
+    const pickGame = j => {
+      G.jogo = j;
+      document.querySelectorAll('[data-game-pick]').forEach(b => b.classList.toggle('on', b.dataset.gamePick === j));
+      $('#rulesTxt').innerHTML = REGRAS_TXT[j];
+      try { localStorage.setItem('tabuleiro-jogo', j); } catch (e) {}
+    };
+    const pickMode = m => {
+      $('#modeMesa').hidden = m !== 'mesa'; $('#modeOnline').hidden = m !== 'online';
+      document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('on', b.dataset.modePick === m));
+      try { localStorage.setItem('sobra-modo', m); } catch (e) {}
+    };
+    let jogo = 'xadrez', modo = 'mesa';
+    try { if (localStorage.getItem('tabuleiro-jogo') === 'dama') jogo = 'dama'; if (localStorage.getItem('sobra-modo') === 'online') modo = 'online'; } catch (e) {}
+    document.querySelectorAll('[data-game-pick]').forEach(b => b.onclick = () => pickGame(b.dataset.gamePick));
+    document.querySelectorAll('[data-mode-pick]').forEach(b => b.onclick = () => pickMode(b.dataset.modePick));
+    pickGame(jogo); pickMode(modo);
+    if (continuar) $('#resumeBtn').onclick = () => {
+      SFX.unlock(); MODE = 'mesa';
+      Object.assign(G, salvo.G); S = salvo.S; H = salvo.H || []; sel = null; visto = S.lance; fimVisto = null;
+      hideOverlay(); render(); keepAwake();
+    };
+    $('#startBtn').onclick = () => {
+      SFX.unlock(); MODE = 'mesa';
+      const n0 = $('#n1').value.trim() || 'Jogador de baixo', n1 = $('#n2').value.trim() || 'Jogador de cima';
+      const mesmos = salvo && salvo.G.names[0] === n0 && salvo.G.names[1] === n1;
+      G.names = [n0, n1]; G.cor = ['w', 'b']; G.placar = mesmos ? salvo.G.placar : [0, 0, 0];
+      novaPartida();
+    };
+    const meuNome = () => { const n = $('#myName').value.trim() || 'Jogador'; try { localStorage.setItem('sobra-nome', n); } catch (e) {} return n; };
+    $('#createBtn').onclick = () => { SFX.unlock(); createRoom(meuNome()); };
+    $('#codeIn').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+    $('#enterBtn').onclick = () => {
+      const c = $('#codeIn').value;
+      if (c.length !== 5){ $('#codeIn').focus(); return; }
+      SFX.unlock(); joinRoom(c, meuNome());
+    };
+  }
+  const paintSound = () => document.querySelectorAll('[data-sound-pick]').forEach(b => {
+    const on = (b.dataset.soundPick === 'on') === SFX.on;
+    b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
+  });
+  document.querySelectorAll('[data-sound-pick]').forEach(b => b.onclick = () => { SFX.set(b.dataset.soundPick === 'on'); paintSound(); });
+  paintSound();
+}
+
+// ---------- Tema (escolhido no menu de jogos) ----------
+(function(){
+  let t = null;
+  try { t = localStorage.getItem('sobra-tema'); } catch (e) {}
+  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]').content = t === 'light' ? '#f6f2fb' : '#16121f';
+})();
+start();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+<script>window.ptrOk = () => OV === 'start'; window.ptrScroller = () => document.getElementById('overlay');</script>
+<script src="ptr.js"></script>
+</body>
+</html>

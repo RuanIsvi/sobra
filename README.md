@@ -20,6 +20,8 @@ Para instalar: no Android, menu do Chrome → *Instalar app*; no iPhone, Safari 
 - `index.html` – menu de jogos
 - `sobra.html` – o jogo SOBRA
 - `valendo.html` – o jogo VALENDO! (letra + tema contra o relógio)
+- `quem.html` – o jogo Quem é você?
+- `tabuleiro.html` – o jogo Tabuleiro (xadrez ou dama)
 - `CNAME` – liga o site ao domínio orgulhodesobra.online
 - `sw.js` – guarda o jogo no celular para funcionar offline
 - `manifest.webmanifest` e `icons/` – nome, ícone e cores do app instalado
@@ -42,3 +44,12 @@ Letra e tema aparecem para todos, com 30 s por rodada; quem falar primeiro uma r
 
 - **Neste celular:** de 2 a 12 pessoas, um celular só no meio da roda; quem segura o celular dá os pontos. Os nomes cadastrados valem também para o Quem é você? (neste celular).
 - **Sala online:** de 3 a 12 pessoas, cada um no seu celular (bom para jogar numa chamada de vídeo). A cada rodada, um **juiz** solta a letra, ouve as respostas e dá o **+**; o juiz não joga naquela rodada e a vez passa para o próximo da lista quando a rodada acaba (ponto ou tempo esgotado). O relógio roda no celular de quem criou a sala; o Desfazer volta só o ponto da última rodada.
+
+## Tabuleiro
+
+Xadrez ou dama para 2, no tabuleiro com o azul e o rosa da bandeira trans. Ao entrar, escolha o jogo e o modo.
+
+- **1 celular:** deitado na mesa; as peças de quem joga em cima ficam viradas para essa pessoa. Funciona sem internet, tem **Desfazer** e a partida fica guardada no celular (dá para continuar depois).
+- **2 celulares:** quem cria a sala escolhe o jogo e mostra o QR code ou manda o link. Cada um vê as próprias peças embaixo. Dá para propor empate (o outro aceita ou recusa) e desistir. A cada **Jogar de novo**, as cores trocam.
+- **Xadrez:** regras oficiais (roque, en passant, promoção, xeque-mate, empate por afogamento, material insuficiente, repetição tripla e 50 lances).
+- **Dama:** regras brasileiras (captura obrigatória para frente e para trás, lei da maioria, dama voadora, empate após 20 lances seguidos só de damas sem captura).
