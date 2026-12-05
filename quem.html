@@ -201,7 +201,7 @@ const CATS = {
 // Um modo só: a turma. O juiz vê o personagem e responde sim ou não; todo o resto pergunta.
 // O juiz muda a cada personagem, na ordem dos nomes, e não ganha ponto. Quem acertar primeiro ganha +1.
 // Neste celular: o celular passa de mão em mão. Sala online: cada um no seu (ex.: numa chamada de vídeo).
-const MIN = 2, MAX = 12;   // com 2, um é o juiz e o outro adivinha; no personagem seguinte eles trocam
+const MIN = 2, MAX = 12, MAX_ON = 4;   // MAX_ON: limite da sala online (menos conexões e menos dados no servidor)   // com 2, um é o juiz e o outro adivinha; no personagem seguinte eles trocam
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const G = {cats: Object.keys(CATS)};
@@ -575,7 +575,7 @@ function onHostData(conn, m){
     const key = String(m.key || '').slice(0, 40) || Math.random().toString(36);
     let i = T.keys.indexOf(key);
     if (i < 0){
-      if (T.names.length >= MAX){ conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); return; }
+      if (T.names.length >= MAX_ON){ conn.send({t: 'full'}); setTimeout(() => conn.close(), 600); return; }
       let nome = String(m.name || 'Convidado').trim().slice(0, 14) || 'Convidado', k = 2;
       const base = nome;
       while (T.names.some(x => x.toLowerCase() === nome.toLowerCase())) nome = `${base.slice(0, 12)} ${k++}`;
@@ -645,7 +645,7 @@ function connectToHost(){
   conn.on('data', m => {
     NET.last = Date.now();
     if (m && m.t === 'state') applyState(m);
-    else if (m && m.t === 'full') netError(`Essa sala já tem ${MAX} pessoas.`);
+    else if (m && m.t === 'full') netError(`Essa sala já está cheia (${MAX_ON} pessoas).`);
     else if (m && m.t === 'bye'){
       OV = 'bye';
       overlay(`<div class="panel">${LOGO}<div class="big-turn">A sala foi fechada</div>
@@ -716,7 +716,7 @@ function showLobby(){
 function refreshLobby(){
   if (OV !== 'lobby'){ if (!T.started) showLobby(); return; }
   const n = conectados();
-  $('#lobbyLbl').textContent = `Na sala (${n} de até ${MAX})`;
+  $('#lobbyLbl').textContent = `Na sala (${n} de até ${MAX_ON})`;
   $('#lobbyList').innerHTML = listaSala();
   const go = $('#lobbyGo');
   go.hidden = T.started;
@@ -800,7 +800,7 @@ function start(){
     $('#joinBtn').onclick = () => { SFX.unlock(); joinRoom(salaConvite, $('#myName').value.trim() || 'Convidado'); };
   } else {
     overlay(`<div class="panel"><a class="backlink" href="./">← Todos os jogos</a>${LOGO}
-      <div class="muted">Um juiz vê o personagem, a turma pergunta · de ${MIN} a ${MAX} pessoas</div>
+      <div class="muted">Um juiz vê o personagem, a turma pergunta · de ${MIN} a ${MAX} pessoas (online, até ${MAX_ON})</div>
       ${som}
       <div class="lbl">Categorias</div>
       <div class="chips" id="cats">${Object.entries(CATS).map(([k, c]) => `<button data-cat="${k}">${c.ico} ${c.nome}</button>`).join('')}</div>
@@ -816,7 +816,7 @@ function start(){
         <button class="btn primary" id="tStart">Começar</button>
       </div>
       <div class="stack" id="modeOnline" hidden>
-        <div class="muted">Cada um no seu celular · ideal para jogar numa chamada de vídeo · precisa de internet</div>
+        <div class="muted">Cada um no seu celular · ideal para jogar numa chamada de vídeo · de ${MIN} a ${MAX_ON} pessoas · precisa de internet</div>
         <input id="myName" maxlength="14" placeholder="Seu nome" value="${esc(nomeSalvo)}">
         <button class="btn primary" id="createBtn">Criar sala</button>
         <div class="or">ou entre na sala de alguém (vale as categorias de quem criou)</div>
