@@ -497,6 +497,14 @@ function loadScript(src){
 // STUN: descobre o endereço de cada celular. TURN: retransmite os dados quando a ligação direta é bloqueada
 // (comum em dados móveis). O TURN gratuito do PeerJS é o reserva; o próprio (Metered) entra quando configurado.
 const TURN_CREDENCIAIS = '';   // ex.: 'https://NOMEDOAPP.metered.live/api/v1/turn/credentials?apiKey=CHAVE'
+// Batida de coração econômica: um sinal a cada 5 s, e só quando este celular não mandou nada
+// nos últimos segundos (uma jogada ou um emoji já mostram que ele está ligado). Sem sinal por 15 s = caiu.
+const BATIDA = 5000, QUEDA = 15000;
+function marca(conn){
+  if (conn && !conn._marca){ const env = conn.send.bind(conn); conn.send = m => { conn.sentAt = Date.now(); return env(m); }; conn._marca = true; }
+  return conn;
+}
+function batida(conn){ if (conn && conn.open && Date.now() - (conn.sentAt || 0) >= BATIDA - 500) conn.send({t: 'ping'}); }
 let ICE = [
   // servidor de retransmissão próprio (Metered, plano grátis de 500 MB por mês)
   {urls: 'stun:stun.relay.metered.ca:80'},
@@ -554,6 +562,7 @@ async function createRoom(name){
   });
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1000); });
   peer.on('connection', conn => {
+    marca(conn);
     conn.on('data', m => onHostData(conn, m));
     conn.on('close', () => saiu(conn));
   });
@@ -617,7 +626,7 @@ async function joinRoom(code, name){
 function connectToHost(){
   if (!NET || NET.role !== 'guest' || NET.peer.destroyed) return;
   if (NET.peer.disconnected) NET.peer.reconnect();
-  const conn = NET.peer.connect(PREFIXO + NET.code, {reliable: true, serialization: 'json'});
+  const conn = marca(NET.peer.connect(PREFIXO + NET.code, {reliable: true, serialization: 'json'}));
   // etapa 2: ligar os celulares
   const falhaLigacao = () => {
     if (NET.conn !== conn || NET.gotState) return;
@@ -733,14 +742,14 @@ setInterval(() => {
   const agora = Date.now();
   if (NET.role === 'host'){
     for (const conn of [...NET.conns.keys()]){
-      try { conn.open && conn.send({t: 'ping'}); } catch (e) {}
-      if (agora - (NET.last.get(conn) || agora) > 8000){ try { conn.close(); } catch (e) {} saiu(conn); }
+      try { batida(conn); } catch (e) {}
+      if (agora - (NET.last.get(conn) || agora) > QUEDA){ try { conn.close(); } catch (e) {} saiu(conn); }
     }
   } else if (NET.conn && NET.conn.open){
-    try { NET.conn.send({t: 'ping'}); } catch (e) {}
-    if (agora - (NET.last || agora) > 8000){ const c = NET.conn; NET.conn = null; try { c.close(); } catch (e) {} onDrop(); }
+    try { batida(NET.conn); } catch (e) {}
+    if (agora - (NET.last || agora) > QUEDA){ const c = NET.conn; NET.conn = null; try { c.close(); } catch (e) {} onDrop(); }
   }
-}, 2000);
+}, BATIDA);
 addEventListener('pagehide', () => {
   try { if (NET && NET.role === 'guest' && NET.conn) NET.conn.close(); } catch (e) {}
 });
