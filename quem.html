@@ -201,7 +201,7 @@ const CATS = {
 // Um modo só: a turma. O juiz vê o personagem e responde sim ou não; todo o resto pergunta.
 // O juiz muda a cada personagem, na ordem dos nomes, e não ganha ponto. Quem acertar primeiro ganha +1.
 // Neste celular: o celular passa de mão em mão. Sala online: cada um no seu (ex.: numa chamada de vídeo).
-const MIN = 3, MAX = 12;
+const MIN = 2, MAX = 12;   // com 2, um é o juiz e o outro adivinha; no personagem seguinte eles trocam
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const G = {cats: Object.keys(CATS)};
