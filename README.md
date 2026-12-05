@@ -22,6 +22,7 @@ Para instalar: no Android, menu do Chrome → *Instalar app*; no iPhone, Safari 
 - `valendo.html` – o jogo VALENDO! (letra + tema contra o relógio)
 - `quem.html` – o jogo Quem é você?
 - `tabuleiro.html` – o jogo Tabuleiro (xadrez ou dama)
+- `domino.html` – o jogo Dominó
 - `CNAME` – liga o site ao domínio orgulhodesobra.online
 - `sw.js` – guarda o jogo no celular para funcionar offline
 - `manifest.webmanifest` e `icons/` – nome, ícone e cores do app instalado
@@ -53,3 +54,12 @@ Xadrez ou dama para 2, no tabuleiro com o azul e o rosa da bandeira trans. Ao en
 - **2 celulares:** quem cria a sala escolhe o jogo e mostra o QR code ou manda o link. Cada um vê as próprias peças embaixo. Dá para propor empate (o outro aceita ou recusa) e desistir. A cada **Jogar de novo**, as cores trocam.
 - **Xadrez:** regras oficiais (roque, en passant, promoção, xeque-mate, empate por afogamento, material insuficiente, repetição tripla e 50 lances).
 - **Dama:** regras brasileiras (captura obrigatória para frente e para trás, lei da maioria, dama voadora, empate após 20 lances seguidos só de damas sem captura).
+
+## Dominó
+
+Dominó com as 28 pedras (do 0|0 ao 6|6), nas cores da bandeira não-binárie: pedras brancas com pontos pretos e divisória roxa, carroças amarelas, verso listrado com a bandeira.
+
+- **1 celular (2 pessoas):** deitado na mesa, cada um do seu lado. As pedras ficam viradas até a pessoa da vez tocar em **Toque para ver suas pedras**. Funciona sem internet e a partida fica guardada no celular.
+- **Online (2, 3 ou 4 pessoas):** quem cria a sala escolhe quantas pessoas vão jogar e mostra o QR code ou manda o link; dá para começar antes de a sala encher. Cada um vê só a própria mão; os outros aparecem como fichas com a quantidade de pedras. Tem reações com emoji. Se alguém cair, a partida pausa; com 3 ou 4, quem criou a sala pode seguir sem a pessoa (a vez dela é pulada até voltar).
+- **Regras:** 7 pedras para cada um; o resto fica no monte (14 com 2 pessoas, 7 com 3, nenhuma com 4). Encaixa-se uma pedra com o mesmo número de uma das pontas; sem pedra que encaixe, compra-se do monte até conseguir e, com o monte vazio, passa-se a vez. A primeira rodada começa com a maior carroça; as seguintes, com quem venceu a anterior.
+- **Pontos:** quem bate ganha a soma das pedras que sobraram com os outros. Se o jogo tranca (ninguém consegue jogar), ganha quem tem menos pontos na mão; empate na menor mão não marca. Partida até 100 pontos.
