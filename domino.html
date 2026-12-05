@@ -96,6 +96,17 @@ a.btn.zap{background:#25D366;border-color:#25D366;color:#06301a}
 .hand .dom.no{opacity:.42}
 .hand .dom.sel{transform:translateY(-6px);box-shadow:0 0 0 3px var(--amarelo),0 0 14px 4px rgba(252,244,52,.7)}
 .board .dom.alvo{cursor:pointer;animation:alvo 1s ease-in-out infinite}
+.board .dom.alvo.hov{animation:none;transform:scale(1.12);z-index:3;box-shadow:0 0 0 4px var(--amarelo),0 0 22px 8px rgba(252,244,52,.95)}
+/* última pedra jogada: contorno roxo fixo, para todo mundo ver onde ela entrou */
+.board .dom.ult{z-index:2;box-shadow:0 0 0 3px var(--roxo),0 0 14px 4px rgba(156,89,209,.85)}
+.board .dom.ult.alvo{box-shadow:0 0 0 3px var(--roxo),0 0 14px 4px rgba(156,89,209,.85)}
+.mesa.solta{box-shadow:inset 0 0 0 3px var(--amarelo),inset 0 0 40px rgba(252,244,52,.35)}
+.mesa.solta.hov{box-shadow:inset 0 0 0 4px var(--amarelo),inset 0 0 60px rgba(252,244,52,.6)}
+/* arrastar a pedra até a ponta */
+.hand .dom[data-id]{touch-action:none}
+.hand .dom.drag{opacity:.2}
+.ghost{position:fixed;left:0;top:0;z-index:90;pointer-events:none;margin:0;
+  box-shadow:0 0 0 2px var(--amarelo),0 14px 30px rgba(0,0,0,.45) !important;will-change:transform}
 @keyframes alvo{50%{box-shadow:0 0 0 3px var(--amarelo),0 0 16px 6px rgba(252,244,52,.85)}}
 .dom.mini{--u:13px;width:26px;height:13px}
 .nope{animation:nope .35s}
@@ -176,7 +187,7 @@ input{font:inherit;padding:12px 14px;border-radius:12px;border:1px solid var(--l
   22%{transform:translate(var(--x),var(--y)) scale(1)}75%{opacity:1}100%{opacity:0;transform:translate(var(--x),calc(var(--y) - 90px)) scale(1)}}
 @media (prefers-reduced-motion:reduce){.bubble{animation:bubbleFade 2.4s linear forwards;transform:translate(var(--x),var(--y))}
   @keyframes bubbleFade{0%,80%{opacity:1}100%{opacity:0}}
-  .board .dom.alvo,.nope{animation:none}#pop span.on{animation:none;opacity:1}}
+  .board .dom.alvo,.nope{animation:none}.board .dom.alvo{box-shadow:0 0 0 3px var(--amarelo),0 0 14px 4px rgba(252,244,52,.8)}#pop span.on{animation:none;opacity:1}}
 </style>
 <link rel="stylesheet" href="glass.css">
 <style>
@@ -312,7 +323,7 @@ function act(p, a){
     const lado = ls.includes(a.side) ? a.side : ls[ls.length - 1];
     colocar(id, lado);
     mao.splice(mao.indexOf(id), 1);
-    S.must = null; S.passes = 0; S.lance++; S.ev = {k: 'play', p, id};
+    S.must = null; S.passes = 0; S.lance++; S.ev = {k: 'play', p, id}; S.ult = id;
     if (!mao.length) fimRodada(p, 'bateu');
     else { S.cur = next(p); S.revealed = false; }
   } else if (a.t === 'buy'){
@@ -391,6 +402,7 @@ function cobra(chain, W){
 const souMeu = p => online() ? p === ME : true;
 function render(){
   if (!S) return;
+  if (drag && drag.on && (S.cur !== drag.p || S.over)){ drag.g.remove(); drag = null; }
   $('#app').classList.toggle('online', online());
   if (online()){ $('#sideB').innerHTML = ladoHTML(ME); $('#sideT').innerHTML = fichasHTML(); }
   else { $('#sideB').innerHTML = ladoHTML(0); $('#sideT').innerHTML = ladoHTML(1); }
@@ -398,6 +410,7 @@ function render(){
   $('#sideT').classList.toggle('act', !online() && !S.over && S.cur === 1);
   infoRender();
   mesaRender();
+  if (drag && drag.on){ const el = document.querySelector(`#${drag.top ? 'sideT' : 'sideB'} .hand [data-id="${drag.id}"]`); if (el) el.classList.add('drag'); }
   novidades();
   reactUI();
 }
@@ -424,7 +437,7 @@ function ladoHTML(p){
     } else if (!pode.size){
       ctrl = S.monte.length ? `<button class="btn primary" data-act="buy">Comprar · ${S.monte.length} no monte</button>`
                             : `<button class="btn yel" data-act="pass">Passar a vez</button>`;
-    } else ctrl = `<div class="hint">${S.must != null && !S.chain.length ? `Saia com a <b>${nomePedra(S.must)}</b>` : 'Toque numa pedra que encaixa'}</div>`;
+    } else ctrl = `<div class="hint">${S.must != null && !S.chain.length ? `Saia com a <b>${nomePedra(S.must)}</b>` : 'Arraste a pedra até a ponta que brilha, ou toque nela'}</div>`;
   } else if (!S.over){
     ctrl = `<div class="hint">${mao.length} ${mao.length === 1 ? 'pedra' : 'pedras'}${vez ? '' : ` · vez de <b>${esc(nm(S.cur))}</b>`}</div>`;
   } else ctrl = `<div class="hint">${mao.length ? `Sobrou: <b>${somaMao(p)}</b> ${somaMao(p) === 1 ? 'ponto' : 'pontos'}` : 'Mão zerada'}</div>`;
@@ -464,7 +477,11 @@ function infoRender(){
 
 function mesaRender(){
   const box = $('#mesa'), board = $('#board');
+  const escolhida = drag && drag.on ? drag.id : pick ? pick.id : null;
+  const ls = escolhida != null ? lados(escolhida) : [];
+  box.classList.toggle('solta', !S.chain.length && ls.length > 0);
   if (!S.chain.length){
+    box.classList.remove('hov');
     board.style.width = board.style.height = 'auto';
     const quem = S.cur;
     board.innerHTML = `<div class="vazio">Mesa vazia<br><b>${esc(nm(quem))}</b> começa${S.must != null ? ` com a <b>${nomePedra(S.must)}</b>` : ''}</div>`;
@@ -479,14 +496,15 @@ function mesaRender(){
     if (L.w < W - 2) break;                         // a linha já cabe numa fileira só
   }
   const {L, u} = best;
-  const alvo = pick && S.chain.length > 1;
   board.style.width = L.w * u + 'px'; board.style.height = L.h * u + 'px';
   board.style.setProperty('--u', u + 'px');
   const ult = S.chain.length - 1;
   board.innerHTML = L.rects.map(r => {
     const i = S.chain.indexOf(r.t);
     let cls = '', attrs = `data-tid="${r.t.id}" style="left:${r.x * u + 1}px;top:${r.y * u + 1}px;width:${r.w * u - 2}px;height:${r.h * u - 2}px;--u:${u}px"`;
-    if (alvo && (i === 0 || i === ult)){ cls = 'alvo'; attrs += ` data-end="${i === 0 ? 'L' : 'R'}"`; }
+    if (r.t.id === S.ult) cls += ' ult';
+    if (ult === 0){ if (ls.length){ cls += ' alvo'; attrs += ' data-end="1"'; } }           // uma pedra só: a ponta sai pela metade tocada
+    else if ((i === 0 && ls.includes('L')) || (i === ult && ls.includes('R'))){ cls += ' alvo'; attrs += ` data-end="${i === 0 ? 'L' : 'R'}"`; }
     return pedraHTML(r.v1, r.v2, r.o, cls, attrs);
   }).join('');
 }
@@ -529,6 +547,7 @@ function aviso(text, ruim){
 // ---------- Toques ----------
 document.addEventListener('click', e => {
   if (!S || e.target.closest('#overlay,#reactBtn,#reactTray')) return;
+  if (Date.now() < semClique) return;                     // o soltar de um arrasto não vale como toque
   const side = e.target.closest('.side');
   const p = online() ? ME : side ? (side.id === 'sideB' ? 0 : 1) : S.cur;
   const m = e.target.closest('[data-menu]');
@@ -538,7 +557,7 @@ document.addEventListener('click', e => {
   const lado = e.target.closest('[data-side],[data-end]');
   if (lado && pick){
     const {id, p: pp} = pick; pick = null;
-    return dispatch(pp, {t: 'play', id, side: lado.dataset.side || lado.dataset.end});
+    return dispatch(pp, {t: 'play', id, side: lado.dataset.side || ladoDaPonta(lado, e.clientX, e.clientY, id)});
   }
   const a = e.target.closest('[data-act]');
   if (!a) return;
@@ -549,6 +568,103 @@ document.addEventListener('click', e => {
   else if (k === 'result') mostrarFim();
 });
 const conectado = () => !online() || NET.role === 'host' || !!(NET.conn && NET.conn.open);
+
+// Qual ponta foi escolhida ao soltar/tocar numa pedra-alvo (com uma pedra só na mesa, vale a metade mais perto)
+function ladoDaPonta(el, x, y, id){
+  const e = el.dataset.end;
+  if (e === 'L' || e === 'R') return e;
+  const ls = lados(id);
+  if (ls.length < 2) return ls[0];
+  const r = el.getBoundingClientRect();
+  return x < r.left + r.width / 2 ? 'L' : 'R';             // a pedra sozinha fica deitada: ponta esquerda à esquerda
+}
+
+// ---------- Arrastar a pedra até a ponta ----------
+let drag = null, semClique = 0;
+document.addEventListener('pointerdown', e => {
+  if (!S || S.over || OV || drag) return;
+  const t = e.target.closest('.hand .dom[data-id]');
+  const side = t && t.closest('.side');
+  if (!t || !side) return;
+  const p = online() ? ME : side.id === 'sideB' ? 0 : 1;
+  drag = {id: +t.dataset.id, p, el: t, x0: e.clientX, y0: e.clientY, pid: e.pointerId, on: false, top: !online() && p === 1};
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  if (!drag.on){
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 8) return;
+    const {id, p, el} = drag;
+    if (S.cur !== p || !conectado()){ drag = null; return; }
+    if (!lados(id).length){
+      drag = null; semClique = Date.now() + 80;
+      el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope');
+      return aviso(S.must != null && !S.chain.length ? `Saia com a ${nomePedra(S.must)}` : 'Essa não encaixa', true);
+    }
+    const r = el.getBoundingClientRect();
+    const g = el.cloneNode(true);
+    g.className = el.className.replace(/\b(ok|sel|no|nope)\b/g, '') + ' ghost';
+    g.removeAttribute('data-id');
+    g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+    document.body.appendChild(g);
+    Object.assign(drag, {on: true, g, w: r.width, h: r.height, ox: r.left, oy: r.top});
+    pick = null; SFX.tap();
+    render();
+    const novo = document.querySelector(`#${drag.top ? 'sideT' : 'sideB'} .hand [data-id="${id}"]`);
+    if (novo) novo.classList.add('drag');
+  }
+  e.preventDefault();
+  mover(e.clientX, e.clientY);
+}, {passive: false});
+function mover(x, y){
+  const d = drag;
+  d.x = x; d.y = y;
+  d.g.style.transform = `translate(${x - d.w / 2}px,${y - d.h * .8}px) rotate(${d.top ? 180 : 0}deg) scale(1.12)`;
+  const alvo = alvoEm(x, y);
+  document.querySelectorAll('#board .hov').forEach(el => { if (el !== alvo) el.classList.remove('hov'); });
+  if (alvo && alvo.id !== 'mesa') alvo.classList.add('hov');
+  $('#mesa').classList.toggle('hov', !!alvo && alvo.id === 'mesa');
+}
+// O alvo é a ponta que brilha mais perto do dedo (com uma folga generosa); com a mesa vazia, a mesa toda
+function alvoEm(x, y){
+  const mesa = $('#mesa'), rm = mesa.getBoundingClientRect();
+  if (!S.chain.length) return x >= rm.left && x <= rm.right && y >= rm.top && y <= rm.bottom ? mesa : null;
+  let best = null, bd = Infinity;
+  document.querySelectorAll('#board [data-end]').forEach(el => {
+    const r = el.getBoundingClientRect();
+    const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom), dd = Math.hypot(dx, dy);
+    if (dd < 48 && dd < bd){ bd = dd; best = el; }
+  });
+  return best;
+}
+function soltar(e, cancelado){
+  if (!drag || (e && e.pointerId !== drag.pid)) return;
+  const d = drag; drag = null;
+  if (!d.on) return;
+  semClique = Date.now() + 80;
+  $('#mesa').classList.remove('hov');
+  const alvo = cancelado ? null : alvoEm(d.x, d.y);
+  let lado = null;
+  if (alvo) lado = alvo.id === 'mesa' ? 'R' : ladoDaPonta(alvo, d.x, d.y, d.id);
+  else if (!cancelado){                                    // soltou na mesa, longe das pontas: só vale se houver uma ponta possível
+    const rm = $('#mesa').getBoundingClientRect(), ls = lados(d.id);
+    if (d.x >= rm.left && d.x <= rm.right && d.y >= rm.top && d.y <= rm.bottom && ls.length === 1) lado = ls[0];
+  }
+  if (lado){
+    d.g.remove();
+    dispatch(d.p, {t: 'play', id: d.id, side: lado});
+    if (online() && NET.role === 'guest') render();
+    return;
+  }
+  // volta para a mão
+  const fim = () => { d.g.remove(); render(); };
+  if (d.g.animate && FXOK){
+    const a = d.g.animate([{transform: d.g.style.transform}, {transform: `translate(${d.ox}px,${d.oy}px) rotate(${d.top ? 180 : 0}deg) scale(1)`}], {duration: 200, easing: 'ease-out'});
+    a.onfinish = a.oncancel = fim;
+  } else fim();
+  if (!cancelado) aviso('Solte na ponta que brilha');
+}
+document.addEventListener('pointerup', e => soltar(e, false));
+document.addEventListener('pointercancel', e => soltar(e, true));
 
 function tocarPedra(p, id, el){
   if (S.over) return;
