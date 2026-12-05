@@ -344,6 +344,7 @@ function draw(p, n){
 }
 
 function newRound(){
+  clearTimeout(roundT); roundT = null;
   R = {deck: shuffle(buildDeck()), discard: [], hands: Array.from({length: N}, () => []), cur: G.starter,
        suit: null, stack: 0, drawn: null, declared: false, denuncia: null, revealed: false, over: false,
        log: '', result: null, justPlayed: null, round: G.score.reduce((a, b) => a + b, 0) + 1,
@@ -513,7 +514,16 @@ function endRound(w, reason){
   fx('confetti');
   fx('sfx', 'win');
   render();
-  showRoundEnd();
+  roundEndSoon();
+}
+
+// Online: a mesa fica uns segundos à vista antes do placar, para dar tempo de mandar emoji
+const PAUSA_FIM = 4000;
+let roundT = null;
+function roundEndSoon(){
+  if (!online()){ showRoundEnd(); return; }
+  if (roundT || OV === 'round') return;
+  roundT = setTimeout(() => { roundT = null; if (R && R.over && R.result && OV !== 'round') showRoundEnd(); }, PAUSA_FIM);
 }
 
 function nextRound(){
@@ -1030,8 +1040,8 @@ function applyState(m){
   const wasNew = !R;
   R = r;
   if (m.wait && m.wait.length) showWait(m.wait);
-  else if (R.over && R.result){ if (OV !== 'round') showRoundEnd(); }
-  else if (OV) hideOverlay();
+  else if (R.over && R.result){ if (OV !== 'round') roundEndSoon(); }
+  else { clearTimeout(roundT); roundT = null; if (OV) hideOverlay(); }
   render();
   if (wasNew) SFX.join();
   for (const [name, ...args] of m.ev || []) { try { FXFN[name](...args); } catch (e) {} }
@@ -1144,7 +1154,7 @@ function onGuestClose(conn){
 function retomar(){
   const f = faltando();
   if (f.length){ showLobby(f); sync(); return; }
-  if (R.over && R.result) showRoundEnd();
+  if (R.over && R.result) roundEndSoon();
   else hideOverlay();
   render(); sync();
 }
@@ -1320,7 +1330,7 @@ document.addEventListener('visibilitychange', () => {
 // Vão pela rede só como número da lista (nada de texto livre); o juiz repassa para os outros.
 const REACOES = ['😂', '😱', '😭', '😡', '🔥', '👏', '💅', '😈', '🙏', '🤡', '🫦', '🏳️‍🌈'];
 let reactAt = 0;
-function reactOK(){ return online() && !!R && !OV; }
+function reactOK(){ return online() && !!R && (!OV || OV === 'round'); }   // também na tela de fim de rodada
 function reactUI(){
   const ok = reactOK();
   $('#reactBtn').hidden = !ok;
