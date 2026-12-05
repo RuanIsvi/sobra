@@ -496,14 +496,14 @@ const SFX = (() => {
 // Neste celular: quem segura o celular dá os pontos.
 // Sala online: cada um no seu celular; um juiz por rodada (não joga nela) solta a letra e dá o "+".
 // O juiz passa para o próximo da lista quando a rodada acaba (ponto ou tempo esgotado).
-const TMIN_ON = 3, TMAX = 12;
+const TMIN_ON = 3, TMAX = 12, TMAX_JOGADAS = 10;   // a turma termina sozinha depois de 10 jogadas
 let T = null, V = null, TO = null, TME = 0, tStart = 0;
 const tOn = () => !!TO;
 const tHost = () => !TO || TO.role === 'host';
 const tElapsed = () => Math.min((performance.now() - tStart) / 1000, LIMITE);
 function turmaNova(names){
   T = {names, pts: names.map(() => 0), on: names.map(() => true), keys: names.map((_, i) => i ? null : 'host'),
-       phase: 'ready', letter: null, theme: null, used: [], hist: [], last: null, bump: -1, n: 0, j: 0,
+       phase: 'ready', letter: null, theme: null, used: [], hist: [], last: null, bump: -1, n: 0, k: 0, j: 0,
        started: true, ended: false};
 }
 function turmaStart(names){
@@ -517,13 +517,13 @@ function tProx(j){
   return j;
 }
 function tConectados(){ return T.on.filter(Boolean).length; }
-function turmaSortear(){
+function turmaSortear(pulo){
   let l; do { l = LETRAS[Math.floor(Math.random() * LETRAS.length)]; } while (l === T.letter);
   let livres = TEMAS.filter(t => !T.used.includes(t));
   if (!livres.length){ T.used = []; livres = TEMAS.slice(); }
   T.theme = livres[Math.floor(Math.random() * livres.length)];
   T.used.push(T.theme); T.letter = l;
-  T.phase = 'running'; T.last = null; T.n++; tStart = performance.now();
+  T.phase = 'running'; T.last = null; T.k++; if (!pulo) T.n++; tStart = performance.now();
 }
 // efeitos que, no online, tocam em todos os celulares
 function tfx(name, ...args){
@@ -542,7 +542,7 @@ function turmaAct(a, x, p){
   }
   else if (!T.started) return;
   else if (a === 'go' && juiz && T.phase === 'ready' && !T.ended){ turmaSortear(); tfx('sfx', 'go'); }
-  else if (a === 'skip' && juiz && T.phase === 'running'){ turmaSortear(); tfx('sfx', 'pass'); tfx('pop', 'PULOU', '#ffb020'); }
+  else if (a === 'skip' && juiz && T.phase === 'running'){ turmaSortear(true); tfx('sfx', 'pass'); tfx('pop', 'PULOU', '#ffb020'); }
   else if (a === 'plus' && juiz && T.phase === 'running'){
     x = +x;
     if (!(x >= 0 && x < T.names.length) || (tOn() && x === T.j)) return;
@@ -551,6 +551,7 @@ function turmaAct(a, x, p){
     T.last = {p: x, t}; T.phase = 'ready';
     if (tOn()) T.j = tProx(T.j);
     tfx('sfx', 'ok'); tfx('pop', `+1 ${T.names[x]}!`, '#1fbf6a'); tfx('burst');
+    tFimAuto();
   }
   else if (a === 'undo' && (juiz || host) && T.phase === 'ready' && (!tOn() || (T.last && T.last.p >= 0))){
     const h = T.hist.pop(); if (!h) return;
@@ -563,24 +564,30 @@ function turmaAct(a, x, p){
     T.ended = true;
     if (Math.max(...T.pts) > 0){ tfx('confetti'); tfx('sfx', 'win'); }
   }
-  else if (a === 'continue' && host) T.ended = false;
+  else if (a === 'continue' && host && T.n < TMAX_JOGADAS) T.ended = false;
   else if (a === 'again' && host){
-    T.pts = T.pts.map(() => 0); T.hist = []; T.last = null; T.letter = null; T.phase = 'ready'; T.n = 0; T.ended = false;
+    T.pts = T.pts.map(() => 0); T.hist = []; T.last = null; T.letter = null; T.phase = 'ready'; T.n = 0; T.k = 0; T.ended = false;
     T.j = T.on[0] ? 0 : tProx(0);
   }
   else return;
   tUpdate();
+}
+function tFimAuto(){
+  if (T.n < TMAX_JOGADAS) return;
+  T.ended = true;
+  if (Math.max(...T.pts) > 0){ tfx('confetti'); tfx('sfx', 'win'); }
 }
 function turmaTimeUp(){
   if (!T || T.phase !== 'running') return;
   T.phase = 'ready'; T.last = {p: -1, t: LIMITE}; T.bump = -1;
   if (tOn()) T.j = tProx(T.j);
   tfx('sfx', 'timeout'); tfx('pop', 'TEMPO!', '#ff4d4d'); tfx('shake');
+  tFimAuto();
   tUpdate();
 }
 function tView(i){
   return {names: T.names, pts: T.pts, on: T.on, phase: T.phase, letter: T.letter, theme: T.theme, last: T.last,
-          n: T.n, j: T.j, nh: T.hist.length, started: T.started, ended: T.ended, bump: T.bump,
+          n: T.n, k: T.k, j: T.j, nh: T.hist.length, started: T.started, ended: T.ended, bump: T.bump,
           code: TO ? TO.code : '', el: T.phase === 'running' ? tElapsed() : 0, me: i};
 }
 function tUpdate(){
@@ -603,12 +610,12 @@ function renderTurma(){
   const run = V.phase === 'running', on = tOn(), j = V.j;
   const souJuiz = !on || TME === j, host = tHost();
   $('#status').textContent = on
-    ? `👥 ${V.n ? `Rodada ${V.n} · ` : ''}⚖️ juiz: ${V.names[j]} · sala ${V.code}`
-    : `👥 Turma · ${V.names.length} pessoas${V.n ? ` · rodada ${V.n}` : ''}`;
+    ? `👥 ${V.n ? `Rodada ${V.n} de ${TMAX_JOGADAS} · ` : ''}⚖️ juiz: ${V.names[j]} · sala ${V.code}`
+    : `👥 Turma · ${V.names.length} pessoas${V.n ? ` · rodada ${V.n} de ${TMAX_JOGADAS}` : ''}`;
   const L = $('#letter');
   if (V.letter){
     L.classList.remove('idle'); L.innerHTML = `<span>${esc(V.letter)}</span>`; $('#theme').textContent = V.theme;
-    if (run && V.n !== lastTurnShown){ L.classList.remove('pop'); void L.offsetWidth; L.classList.add('pop'); lastTurnShown = V.n; }
+    if (run && V.k !== lastTurnShown){ L.classList.remove('pop'); void L.offsetWidth; L.classList.add('pop'); lastTurnShown = V.k; }
   } else {
     L.classList.add('idle'); L.innerHTML = '<span>?</span>';
     $('#theme').textContent = !on ? 'Toque em VALENDO! e todo mundo responde'
@@ -667,10 +674,10 @@ function tPlacar(){
 }
 function turmaEnd(){
   const botoes = tHost()
-    ? `<button class="btn primary back">Continuar jogando</button>
-       <button class="btn again">Zerar e jogar de novo</button>
+    ? (V.n < TMAX_JOGADAS ? `<button class="btn primary back">Continuar jogando</button>
+       <button class="btn again">Zerar e jogar de novo</button>` : `<button class="btn primary again">Jogar de novo</button>`) + `
        <button class="btn leave">${tOn() ? 'Fechar a sala' : 'Menu de jogos'}</button>`
-    : `<div class="muted">Esperando ${esc(V.names[0])} decidir se continua<span class="dots"></span></div>
+    : `<div class="muted">Esperando ${esc(V.names[0])} decidir ${V.n < TMAX_JOGADAS ? 'se continua' : 'se joga de novo'}<span class="dots"></span></div>
        <button class="btn leave">Sair da sala</button>`;
   overlay(`<div class="panel">${LOGO}<div id="endBox">${tPlacar()}</div>${botoes}</div>`, 'end');
   const b = $('#overlay .back'), a = $('#overlay .again');
@@ -945,7 +952,7 @@ function tApply(m){
   const novo = !V, prev = V;
   TME = m.v.me; V = m.v; MODE = 'turma';
   // relógio local alinhado com o de quem criou a sala
-  if (V.phase === 'running' && (!prev || prev.n !== V.n || prev.phase !== 'running')) tStart = performance.now() - V.el * 1000;
+  if (V.phase === 'running' && (!prev || prev.k !== V.k || prev.phase !== 'running')) tStart = performance.now() - V.el * 1000;
   if (OV === 'net' || OV === 'join') hideOverlay();
   render();
   if (novo) SFX.join();
@@ -1125,7 +1132,7 @@ function tShowWait(){
 const REGRAS_TURMA_ON = `<b>Como jogar (sala online):</b> a cada rodada, um <b>juiz</b> solta a letra e o tema e não joga nela.<br>
       • Fale na chamada uma resposta que comece com a letra; quem falar primeiro uma resposta válida ganha o <b>+</b><br>
       • ${LIMITE} s por rodada · quando a rodada acaba, o juiz passa para o próximo da lista<br>
-      • Sem fim marcado: quem criou a sala toca em <b>Encerrar</b> para ver o placar`;
+      • ${TMAX_JOGADAS} rodadas e o placar aparece sozinho (Pular não conta) · quem criou a sala pode <b>Encerrar</b> antes`;
 // Batida de coração da turma: quem sumir por 8 s é dado como fora da sala
 setInterval(() => {
   if (!TO) return;
@@ -1205,7 +1212,7 @@ function start(){
           <button data-onde="online" role="tab">🌐 Sala online</button>
         </div>
         <div class="stack" id="ondeLocal">
-          <div class="muted">Um celular só, no meio da roda · aparecem a letra e o tema para todos; quem falar uma resposta válida primeiro ganha ponto no <b>+</b>. ${LIMITE} s por rodada.</div>
+          <div class="muted">Um celular só, no meio da roda · aparecem a letra e o tema para todos; quem falar uma resposta válida primeiro ganha ponto no <b>+</b>. ${LIMITE} s por rodada, ${TMAX_JOGADAS} rodadas.</div>
           <div class="row"><input id="tName" maxlength="14" placeholder="Nome de quem joga" enterkeyhint="done"><button class="btn" id="tAdd" style="flex:none;width:96px">Adicionar</button></div>
           <div class="names" id="tNames"></div>
           <button class="btn primary" id="tStart">Começar</button>
